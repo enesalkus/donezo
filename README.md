@@ -1,17 +1,8 @@
-# anxiety
+# Anxiety - Mobile Tracker for Compulsive Checking Habits
 
-A new Flutter project.
+## Overview
+The objective of this thesis project is to develop a mobile application aimed at helping individuals manage Obsessive-Compulsive Disorder (OCD) and anxiety, focusing specifically on repetitive checking habits (e.g., verifying locked doors or turned-off appliances). 
 
-## Getting Started
+The application will enable users to log their checks through physical NFC tag interactions and time-stamped photographic records. A key therapeutic feature of the system is the "Healing Mode", designed to gradually reduce the user's dependency on the app by slowly decreasing their daily photo verification quotas, thereby helping them break the compulsive loop over time. 
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+From a software engineering perspective, the application will be built from scratch for mobile platforms. The technical development will strongly emphasize clean code architecture, robust state management, offline data security, and local database optimization to handle user data efficiently and securely.
