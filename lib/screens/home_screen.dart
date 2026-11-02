@@ -1,0 +1,320 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../constants/app_constants.dart';
+import '../providers/checklist_provider.dart';
+import '../providers/theme_provider.dart';
+import '../widgets/add_task_dialog.dart';
+import '../widgets/check_item_tile.dart';
+import '../widgets/checklist_progress_card.dart';
+import '../widgets/empty_checklist_view.dart';
+
+/// Main screen of the Anxiety app.
+/// Displays home verification tasks, reassuring progress indicators,
+/// and mode transitions between Daily Routine and Vacation Mode.
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key});
+
+  void _showResetConfirmation(BuildContext context, ChecklistProvider checklistProvider) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.restart_alt_rounded, color: AppConstants.primaryTeal),
+              SizedBox(width: 8),
+              Text(AppConstants.resetDialogTitle),
+            ],
+          ),
+          content: const Text(AppConstants.resetDialogContent),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                checklistProvider.resetCurrentList();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Active routine has been reset for a fresh check.'),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              },
+              child: const Text('Reset List'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _openAddTaskDialog(BuildContext context, ChecklistProvider checklistProvider) {
+    showDialog(
+      context: context,
+      builder: (_) => AddTaskDialog(
+        initialIsVacation: checklistProvider.isVacationMode,
+        onAdd: (title, isVacation) {
+          checklistProvider.addTask(
+            title: title,
+            isVacationItem: isVacation,
+          );
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Added "$title" to checklist.'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final themeProvider = Provider.of<ThemeProvider>(context);
+    final checklistProvider = Provider.of<ChecklistProvider>(context);
+
+    final isDark = themeProvider.isDarkMode;
+    final isVacation = checklistProvider.isVacationMode;
+    final items = checklistProvider.currentItems;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: themeProvider.isDarkMode
+                    ? AppConstants.accentMint.withValues(alpha: 0.18)
+                    : AppConstants.pastelTeal,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                Icons.shield_outlined,
+                size: 20,
+                color: themeProvider.isDarkMode
+                    ? AppConstants.accentMint
+                    : AppConstants.primaryTeal,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text(AppConstants.appName),
+          ],
+        ),
+        actions: [
+          // Theme Toggle Button
+          IconButton(
+            tooltip: isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme',
+            icon: Icon(
+              isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+            ),
+            onPressed: () => themeProvider.toggleTheme(),
+          ),
+
+          // Reset Current List Button
+          IconButton(
+            tooltip: 'Reset List',
+            icon: const Icon(Icons.restart_alt_rounded),
+            onPressed: items.isEmpty
+                ? null
+                : () => _showResetConfirmation(context, checklistProvider),
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Mode Selector Bar (Daily Routine vs Vacation Mode)
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? AppConstants.darkSurfaceSecondary
+                    : AppConstants.lightSurfaceSecondary,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isDark
+                      ? AppConstants.darkBorder
+                      : AppConstants.lightBorder,
+                  width: 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _ModeTabButton(
+                      title: 'Daily Routine',
+                      icon: Icons.home_rounded,
+                      isActive: !isVacation,
+                      onTap: () => checklistProvider.setVacationMode(false),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: _ModeTabButton(
+                      title: 'Vacation Mode',
+                      icon: Icons.luggage_rounded,
+                      isActive: isVacation,
+                      onTap: () => checklistProvider.setVacationMode(true),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Main Content Area
+            Expanded(
+              child: items.isEmpty
+                  ? EmptyChecklistView(
+                      isVacationMode: isVacation,
+                      onAddTask: () => _openAddTaskDialog(context, checklistProvider),
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
+                      physics: const BouncingScrollPhysics(),
+                      children: [
+                        // Mindful Progress Summary Card
+                        ChecklistProgressCard(
+                          completedCount: checklistProvider.completedCount,
+                          totalCount: checklistProvider.totalCount,
+                          progress: checklistProvider.progress,
+                          isVacationMode: isVacation,
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Section Header
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                isVacation
+                                    ? 'Vacation Checks'
+                                    : 'Daily Checkpoints',
+                                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: isDark
+                                          ? AppConstants.darkTextSecondary
+                                          : AppConstants.lightTextSecondary,
+                                      letterSpacing: 0.5,
+                                    ),
+                              ),
+                              Text(
+                                '${checklistProvider.completedCount}/${checklistProvider.totalCount} completed',
+                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: isDark
+                                          ? AppConstants.darkTextSecondary
+                                          : AppConstants.lightTextSecondary,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+
+                        // Task Item Tiles
+                        ...items.map(
+                          (item) => CheckItemTile(
+                            key: ValueKey(item.id),
+                            item: item,
+                            onToggle: () => checklistProvider.toggleTask(item.id),
+                            onDelete: () => checklistProvider.deleteTask(item.id),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openAddTaskDialog(context, checklistProvider),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text(
+          'Add Task',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+}
+
+/// Custom segmented mode tab button with gentle animations.
+class _ModeTabButton extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  const _ModeTabButton({
+    required this.title,
+    required this.icon,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    final activeBg = isDark
+        ? AppConstants.accentMint
+        : AppConstants.primaryTeal;
+    final activeFg = isDark
+        ? AppConstants.darkBackground
+        : Colors.white;
+
+    final inactiveFg = isDark
+        ? AppConstants.darkTextSecondary
+        : AppConstants.lightTextSecondary;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: isActive ? activeBg : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: isActive
+              ? [
+                  BoxShadow(
+                    color: activeBg.withValues(alpha: 0.25),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: isActive ? activeFg : inactiveFg,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                color: isActive ? activeFg : inactiveFg,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
