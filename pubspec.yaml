@@ -1,4 +1,4 @@
-name: Donezo
+name: donezo
 description: "A mindful Flutter application helping individuals with OCD and anxiety manage checking compulsions when leaving home."
 publish_to: 'none'
 version: 1.0.0+1
@@ -21,6 +21,9 @@ dependencies:
   path: ^1.9.0
   # Lightweight key-value persistence for app preferences
   shared_preferences: ^2.3.2
+  # Native camera capture and permanent local file storage for photo evidence
+  image_picker: ^1.1.2
+  path_provider: ^2.1.4
 
 dev_dependencies:
   flutter_test:

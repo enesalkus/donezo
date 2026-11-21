@@ -2,21 +2,26 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/check_item.dart';
 import '../services/database_helper.dart';
+import '../services/photo_service.dart';
 import '../services/preferences_service.dart';
 
 /// Provider for managing home safety verification tasks.
 /// Handles both standard Daily Routine and extended Vacation Mode tasks,
-/// completion states, verification timestamps, list reset actions, and
-/// offline-first persistence via [DatabaseHelper] and [PreferencesService].
+/// completion states, verification timestamps, photo evidence, list reset actions,
+/// and offline-first persistence via [DatabaseHelper], [PreferencesService],
+/// and [PhotoService].
 class ChecklistProvider with ChangeNotifier {
   final DatabaseHelper _databaseHelper;
   final PreferencesService _preferencesService;
+  final PhotoService _photoService;
 
   ChecklistProvider({
     DatabaseHelper? databaseHelper,
     PreferencesService? preferencesService,
+    PhotoService? photoService,
   })  : _databaseHelper = databaseHelper ?? DatabaseHelper.instance,
-        _preferencesService = preferencesService ?? PreferencesService.instance;
+        _preferencesService = preferencesService ?? PreferencesService.instance,
+        _photoService = photoService ?? PhotoService.instance;
 
   bool _isVacationMode = false;
   bool _isInitialized = false;
@@ -226,45 +231,139 @@ class ChecklistProvider with ChangeNotifier {
     unawaited(_enqueueWrite(() => _databaseHelper.insertItem(newItem)));
   }
 
-  /// Deletes a task by its [id].
+  /// Opens the native camera via [PhotoService] and attaches the captured photo
+  /// to the task identified by [id]. Returns `true` if a photo was saved.
+  Future<bool> captureAndAttachPhoto(String id) async {
+    final savedPath = await _photoService.captureAndSavePhoto(id);
+    if (savedPath == null) {
+      return false;
+    }
+    attachPhotoToTask(id, savedPath);
+    return true;
+  }
+
+  /// Attaches a saved local [photoPath] to the task matching [id].
+  /// Deletes any previously attached photo file, marks the task completed with
+  /// a timestamp if not already completed, persists to SQLite, and notifies listeners.
+  void attachPhotoToTask(String id, String photoPath) {
+    final index = _items.indexWhere((item) => item.id == id);
+    if (index == -1) return;
+
+    final current = _items[index];
+    final oldPhotoPath = current.photoPath;
+
+    final updatedItem = current.copyWith(
+      photoPath: photoPath,
+      isCompleted: true,
+      completedAt: current.isCompleted && current.completedAt != null
+          ? current.completedAt
+          : DateTime.now(),
+    );
+
+    _items[index] = updatedItem;
+    notifyListeners();
+
+    unawaited(
+      _enqueueWrite(() async {
+        await _databaseHelper.updateItem(updatedItem);
+        if (oldPhotoPath != null && oldPhotoPath != photoPath) {
+          await _photoService.deletePhotoFile(oldPhotoPath);
+        }
+      }),
+    );
+  }
+
+  /// Removes the attached photo evidence from the task matching [id],
+  /// deletes the local file, clears `photoPath` in SQLite, and notifies listeners.
+  void removePhotoFromTask(String id) {
+    final index = _items.indexWhere((item) => item.id == id);
+    if (index == -1) return;
+
+    final current = _items[index];
+    final oldPhotoPath = current.photoPath;
+    if (oldPhotoPath == null) return;
+
+    final updatedItem = current.copyWith(clearPhotoPath: true);
+    _items[index] = updatedItem;
+    notifyListeners();
+
+    unawaited(
+      _enqueueWrite(() async {
+        await _databaseHelper.updateItem(updatedItem);
+        await _photoService.deletePhotoFile(oldPhotoPath);
+      }),
+    );
+  }
+
+  /// Deletes a task by its [id] and cleans up any associated photo evidence file.
   void deleteTask(String id) {
     final index = _items.indexWhere((item) => item.id == id);
     if (index != -1) {
+      final photoPath = _items[index].photoPath;
       _items.removeAt(index);
       notifyListeners();
-      unawaited(_enqueueWrite(() => _databaseHelper.deleteItem(id)));
+      unawaited(
+        _enqueueWrite(() async {
+          await _databaseHelper.deleteItem(id);
+          await _photoService.deletePhotoFile(photoPath);
+        }),
+      );
     }
   }
 
-  /// Resets all items in the currently active mode to uncompleted state.
+  /// Resets all items in the currently active mode to uncompleted state
+  /// and removes any associated local photo evidence files.
   /// This allows the user to perform a fresh check session before leaving.
   void resetCurrentList() {
     final targetMode = _isVacationMode;
+    final photosToDelete = <String>[];
     for (int i = 0; i < _items.length; i++) {
       if (_items[i].isVacationItem == targetMode) {
+        final photoPath = _items[i].photoPath;
+        if (photoPath != null) {
+          photosToDelete.add(photoPath);
+        }
         _items[i] = _items[i].copyWith(
           isCompleted: false,
           clearCompletedAt: true,
+          clearPhotoPath: true,
         );
       }
     }
     notifyListeners();
     unawaited(
-      _enqueueWrite(
-        () => _databaseHelper.resetItems(isVacationItem: targetMode),
-      ),
+      _enqueueWrite(() async {
+        await _databaseHelper.resetItems(isVacationItem: targetMode);
+        for (final path in photosToDelete) {
+          await _photoService.deletePhotoFile(path);
+        }
+      }),
     );
   }
 
-  /// Resets all items across both modes (Daily and Vacation).
+  /// Resets all items across both modes (Daily and Vacation)
+  /// and removes any associated local photo evidence files.
   void resetAllLists() {
+    final photosToDelete = <String>[];
     for (int i = 0; i < _items.length; i++) {
+      final photoPath = _items[i].photoPath;
+      if (photoPath != null) {
+        photosToDelete.add(photoPath);
+      }
       _items[i] = _items[i].copyWith(
         isCompleted: false,
         clearCompletedAt: true,
+        clearPhotoPath: true,
       );
     }
     notifyListeners();
-    unawaited(_enqueueWrite(() => _databaseHelper.resetItems()));
+    unawaited(
+      _enqueueWrite(() async {
+        await _databaseHelper.resetItems();
+        for (final path in photosToDelete) {
+          await _photoService.deletePhotoFile(path);
+        }
+      }),
+    );
   }
 }

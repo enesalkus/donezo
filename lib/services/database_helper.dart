@@ -122,7 +122,7 @@ class DatabaseHelper {
     );
   }
 
-  /// Resets completion state (`isCompleted = 0`, `completedAt = NULL`)
+  /// Resets completion state (`isCompleted = 0`, `completedAt = NULL`, `photoPath = NULL`)
   /// for either a specific routine mode ([isVacationItem]) or all items.
   Future<void> resetItems({bool? isVacationItem}) async {
     final db = await database;
@@ -131,6 +131,7 @@ class DatabaseHelper {
       <String, Object?>{
         'isCompleted': 0,
         'completedAt': null,
+        'photoPath': null,
       },
       where: isVacationItem != null ? 'isVacationItem = ?' : null,
       whereArgs: isVacationItem != null ? [isVacationItem ? 1 : 0] : null,

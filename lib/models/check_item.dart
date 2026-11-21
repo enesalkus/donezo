@@ -29,6 +29,7 @@ class CheckItem {
     bool clearCompletedAt = false,
     bool? isVacationItem,
     String? photoPath,
+    bool clearPhotoPath = false,
     String? nfcTagId,
   }) {
     return CheckItem(
@@ -37,7 +38,7 @@ class CheckItem {
       isCompleted: isCompleted ?? this.isCompleted,
       completedAt: clearCompletedAt ? null : (completedAt ?? this.completedAt),
       isVacationItem: isVacationItem ?? this.isVacationItem,
-      photoPath: photoPath ?? this.photoPath,
+      photoPath: clearPhotoPath ? null : (photoPath ?? this.photoPath),
       nfcTagId: nfcTagId ?? this.nfcTagId,
     );
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_constants.dart';
+import '../models/check_item.dart';
 import '../providers/checklist_provider.dart';
 import '../providers/theme_provider.dart';
 import '../widgets/add_task_dialog.dart';
@@ -80,6 +81,24 @@ class HomeScreen extends StatelessWidget {
         builder: (_) => const CalmingCenterScreen(),
       ),
     );
+  }
+
+  Future<void> _handleCapturePhoto(
+    BuildContext context,
+    ChecklistProvider checklistProvider,
+    CheckItem item,
+  ) async {
+    final attached = await checklistProvider.captureAndAttachPhoto(item.id);
+    if (attached && context.mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Photo evidence saved for "${item.title}".'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+    }
   }
 
   @override
@@ -236,6 +255,13 @@ class HomeScreen extends StatelessWidget {
                             item: item,
                             onToggle: () => checklistProvider.toggleTask(item.id),
                             onDelete: () => checklistProvider.deleteTask(item.id),
+                            onCapturePhoto: () => _handleCapturePhoto(
+                              context,
+                              checklistProvider,
+                              item,
+                            ),
+                            onRemovePhoto: () =>
+                                checklistProvider.removePhotoFromTask(item.id),
                           ),
                         ),
                       ],

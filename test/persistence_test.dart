@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:Donezo/providers/checklist_provider.dart';
-import 'package:Donezo/providers/theme_provider.dart';
-import 'package:Donezo/services/database_helper.dart';
+import 'package:donezo/providers/checklist_provider.dart';
+import 'package:donezo/providers/theme_provider.dart';
+import 'package:donezo/services/database_helper.dart';
 
 void main() {
   setUpAll(() {
