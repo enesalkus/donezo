@@ -1,14 +1,46 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:Donezo/main.dart';
+import 'package:Donezo/providers/checklist_provider.dart';
+import 'package:Donezo/providers/theme_provider.dart';
 import 'package:Donezo/screens/calming_center_screen.dart';
+import 'package:Donezo/services/database_helper.dart';
 import 'package:Donezo/widgets/sos_button.dart';
 
 void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfiNoIsolate;
+  });
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await DatabaseHelper.instance.resetForTesting();
+  });
+
+  tearDown(() async {
+    await DatabaseHelper.instance.close();
+  });
+
+  Future<MindSafeApp> buildInitializedApp() async {
+    final themeProvider = ThemeProvider();
+    final checklistProvider = ChecklistProvider();
+    await Future.wait([
+      themeProvider.initialize(),
+      checklistProvider.initialize(),
+    ]);
+    return MindSafeApp(
+      themeProvider: themeProvider,
+      checklistProvider: checklistProvider,
+    );
+  }
+
   testWidgets(
       'SOS button floats at bottom center aligned with Add Task FAB and navigates to Calming Center',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const MindSafeApp());
+    await tester.pumpWidget(await buildInitializedApp());
     await tester.pumpAndSettle();
 
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
@@ -78,7 +110,7 @@ void main() {
 
   testWidgets('SOS button and Calming Center adapt cleanly to Dark theme',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const MindSafeApp());
+    await tester.pumpWidget(await buildInitializedApp());
     await tester.pumpAndSettle();
 
     // Toggle to dark mode via AppBar theme button.

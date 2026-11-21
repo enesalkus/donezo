@@ -1,26 +1,52 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
+import '../services/preferences_service.dart';
 
 /// Provider for managing the "MindSafe" Calming Teal theme.
-/// Supports dynamic switching between Light and Dark modes.
+/// Supports dynamic switching between Light and Dark modes and persists
+/// the user's preference via [PreferencesService].
 class ThemeProvider with ChangeNotifier {
+  final PreferencesService _preferencesService;
+
+  ThemeProvider({PreferencesService? preferencesService})
+      : _preferencesService = preferencesService ?? PreferencesService.instance;
+
   ThemeMode _themeMode = ThemeMode.light;
+  bool _isInitialized = false;
+  Future<void>? _initFuture;
 
   ThemeMode get themeMode => _themeMode;
 
   bool get isDarkMode => _themeMode == ThemeMode.dark;
 
-  /// Toggles between Light and Dark theme modes.
-  void toggleTheme() {
-    _themeMode = _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
+  bool get isInitialized => _isInitialized;
+
+  /// Loads the persisted theme preference on startup.
+  Future<void> initialize() {
+    return _initFuture ??= _loadThemePreference();
+  }
+
+  Future<void> _loadThemePreference() async {
+    final isDark = await _preferencesService.getIsDarkMode();
+    _themeMode = isDark ? ThemeMode.dark : ThemeMode.light;
+    _isInitialized = true;
     notifyListeners();
   }
 
-  /// Sets a specific [ThemeMode].
+  /// Toggles between Light and Dark theme modes and persists the change.
+  void toggleTheme() {
+    _themeMode = _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
+    notifyListeners();
+    unawaited(_preferencesService.setIsDarkMode(isDarkMode));
+  }
+
+  /// Sets a specific [ThemeMode] and persists the change.
   void setThemeMode(ThemeMode mode) {
     if (_themeMode != mode) {
       _themeMode = mode;
       notifyListeners();
+      unawaited(_preferencesService.setIsDarkMode(isDarkMode));
     }
   }
 

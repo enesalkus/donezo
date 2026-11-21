@@ -1,78 +1,138 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/check_item.dart';
+import '../services/database_helper.dart';
+import '../services/preferences_service.dart';
 
 /// Provider for managing home safety verification tasks.
 /// Handles both standard Daily Routine and extended Vacation Mode tasks,
-/// completion states, verification timestamps, and list reset actions.
+/// completion states, verification timestamps, list reset actions, and
+/// offline-first persistence via [DatabaseHelper] and [PreferencesService].
 class ChecklistProvider with ChangeNotifier {
-  bool _isVacationMode = false;
+  final DatabaseHelper _databaseHelper;
+  final PreferencesService _preferencesService;
 
-  /// In-memory task list initialized with evidence-informed OCD reassurance tasks.
-  final List<CheckItem> _items = [
+  ChecklistProvider({
+    DatabaseHelper? databaseHelper,
+    PreferencesService? preferencesService,
+  })  : _databaseHelper = databaseHelper ?? DatabaseHelper.instance,
+        _preferencesService = preferencesService ?? PreferencesService.instance;
+
+  bool _isVacationMode = false;
+  bool _isInitialized = false;
+  Future<void>? _initFuture;
+  Future<void> _pendingWrite = Future<void>.value();
+
+  /// Active task list loaded from local SQLite storage.
+  final List<CheckItem> _items = [];
+
+  /// Evidence-informed OCD reassurance tasks seeded once on first launch.
+  static const List<CheckItem> _defaultItems = [
     // --- Daily Routine Items ---
-    const CheckItem(
+    CheckItem(
       id: 'daily_1',
       title: 'Lock the front door',
       isVacationItem: false,
     ),
-    const CheckItem(
+    CheckItem(
       id: 'daily_2',
       title: 'Turn off the iron',
       isVacationItem: false,
     ),
-    const CheckItem(
+    CheckItem(
       id: 'daily_3',
       title: 'Turn off the stove & oven',
       isVacationItem: false,
     ),
-    const CheckItem(
+    CheckItem(
       id: 'daily_4',
       title: 'Close and latch all windows',
       isVacationItem: false,
     ),
-    const CheckItem(
+    CheckItem(
       id: 'daily_5',
       title: 'Unplug hair straightener & curling iron',
       isVacationItem: false,
     ),
-    const CheckItem(
+    CheckItem(
       id: 'daily_6',
       title: 'Ensure coffee maker is switched off',
       isVacationItem: false,
     ),
 
     // --- Vacation Mode Items ---
-    const CheckItem(
+    CheckItem(
       id: 'vacation_1',
       title: 'Turn off the main water valve',
       isVacationItem: true,
     ),
-    const CheckItem(
+    CheckItem(
       id: 'vacation_2',
       title: 'Unplug non-essential appliances',
       isVacationItem: true,
     ),
-    const CheckItem(
+    CheckItem(
       id: 'vacation_3',
       title: 'Empty perishable food from refrigerator',
       isVacationItem: true,
     ),
-    const CheckItem(
+    CheckItem(
       id: 'vacation_4',
       title: 'Lock all back and balcony doors',
       isVacationItem: true,
     ),
-    const CheckItem(
+    CheckItem(
       id: 'vacation_5',
       title: 'Arm security alarm & home sensors',
       isVacationItem: true,
     ),
-    const CheckItem(
+    CheckItem(
       id: 'vacation_6',
       title: 'Close blinds and secure curtains',
       isVacationItem: true,
     ),
   ];
+
+  // ---------------------------------------------------------------------------
+  // Lifecycle & Initialization
+  // ---------------------------------------------------------------------------
+
+  /// Whether persisted tasks and mode preference have finished loading.
+  bool get isInitialized => _isInitialized;
+
+  /// Exposes queued persistence operations for deterministic test assertions.
+  @visibleForTesting
+  Future<void> get pendingWrites => _pendingWrite;
+
+  /// Loads saved mode preference and tasks from SQLite on startup.
+  /// Seeds default tasks strictly on first launch so user deletions persist.
+  Future<void> initialize() {
+    return _initFuture ??= _loadFromStorage();
+  }
+
+  Future<void> _loadFromStorage() async {
+    _isVacationMode = await _preferencesService.getIsVacationMode();
+    final isFirstLaunch = await _preferencesService.getIsFirstLaunch();
+
+    if (isFirstLaunch) {
+      await _databaseHelper.insertItems(_defaultItems);
+      await _preferencesService.setIsFirstLaunch(false);
+    }
+
+    final storedItems = await _databaseHelper.getAllItems();
+    _items
+      ..clear()
+      ..addAll(storedItems);
+    _isInitialized = true;
+    notifyListeners();
+  }
+
+  /// Serializes persistence operations so rapid user edits stay ordered in SQLite.
+  Future<void> _enqueueWrite(Future<void> Function() action) {
+    final next = _pendingWrite.then((_) => action());
+    _pendingWrite = next.catchError((_) {});
+    return next;
+  }
 
   // ---------------------------------------------------------------------------
   // Getters
@@ -109,13 +169,20 @@ class ChecklistProvider with ChangeNotifier {
     if (_isVacationMode != isVacation) {
       _isVacationMode = isVacation;
       notifyListeners();
+      unawaited(
+        _enqueueWrite(() => _preferencesService.setIsVacationMode(isVacation)),
+      );
     }
   }
 
   /// Toggles between Daily Routine and Vacation Mode.
   void toggleVacationMode() {
     _isVacationMode = !_isVacationMode;
+    final targetMode = _isVacationMode;
     notifyListeners();
+    unawaited(
+      _enqueueWrite(() => _preferencesService.setIsVacationMode(targetMode)),
+    );
   }
 
   /// Marks a task completed or uncompleted.
@@ -127,12 +194,14 @@ class ChecklistProvider with ChangeNotifier {
       final current = _items[index];
       final newStatus = !current.isCompleted;
 
-      _items[index] = current.copyWith(
+      final updatedItem = current.copyWith(
         isCompleted: newStatus,
         completedAt: newStatus ? DateTime.now() : null,
         clearCompletedAt: !newStatus,
       );
+      _items[index] = updatedItem;
       notifyListeners();
+      unawaited(_enqueueWrite(() => _databaseHelper.updateItem(updatedItem)));
     }
   }
 
@@ -154,6 +223,7 @@ class ChecklistProvider with ChangeNotifier {
 
     _items.add(newItem);
     notifyListeners();
+    unawaited(_enqueueWrite(() => _databaseHelper.insertItem(newItem)));
   }
 
   /// Deletes a task by its [id].
@@ -162,14 +232,16 @@ class ChecklistProvider with ChangeNotifier {
     if (index != -1) {
       _items.removeAt(index);
       notifyListeners();
+      unawaited(_enqueueWrite(() => _databaseHelper.deleteItem(id)));
     }
   }
 
   /// Resets all items in the currently active mode to uncompleted state.
   /// This allows the user to perform a fresh check session before leaving.
   void resetCurrentList() {
+    final targetMode = _isVacationMode;
     for (int i = 0; i < _items.length; i++) {
-      if (_items[i].isVacationItem == _isVacationMode) {
+      if (_items[i].isVacationItem == targetMode) {
         _items[i] = _items[i].copyWith(
           isCompleted: false,
           clearCompletedAt: true,
@@ -177,6 +249,11 @@ class ChecklistProvider with ChangeNotifier {
       }
     }
     notifyListeners();
+    unawaited(
+      _enqueueWrite(
+        () => _databaseHelper.resetItems(isVacationItem: targetMode),
+      ),
+    );
   }
 
   /// Resets all items across both modes (Daily and Vacation).
@@ -188,5 +265,6 @@ class ChecklistProvider with ChangeNotifier {
       );
     }
     notifyListeners();
+    unawaited(_enqueueWrite(() => _databaseHelper.resetItems()));
   }
 }
