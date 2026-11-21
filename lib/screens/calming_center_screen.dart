@@ -17,6 +17,7 @@ class _CalmingCenterScreenState extends State<CalmingCenterScreen>
   static const Duration _cycleDuration = Duration(seconds: 12);
 
   late final AnimationController _controller;
+  bool _isStarted = false;
 
   @override
   void initState() {
@@ -24,13 +25,21 @@ class _CalmingCenterScreenState extends State<CalmingCenterScreen>
     _controller = AnimationController(
       vsync: this,
       duration: _cycleDuration,
-    )..repeat();
+    );
   }
 
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  void _startBreathing() {
+    if (_isStarted) return;
+    setState(() {
+      _isStarted = true;
+    });
+    _controller.repeat();
   }
 
   /// Computes the normalized circle expansion in [0.0, 1.0] for the 4-4-4 cycle:
@@ -146,8 +155,11 @@ class _CalmingCenterScreenState extends State<CalmingCenterScreen>
                         animation: _controller,
                         builder: (context, _) {
                           final t = _controller.value;
-                          final breathScale = _breathScaleFor(t);
-                          final phaseLabel = _phaseLabelFor(t);
+                          final breathScale =
+                              _isStarted ? _breathScaleFor(t) : 0.0;
+                          final phaseLabel = _isStarted
+                              ? _phaseLabelFor(t)
+                              : 'Tap to Start';
 
                           final coreDiameter = minCoreDiameter +
                               (maxCoreDiameter - minCoreDiameter) * breathScale;
@@ -182,54 +194,84 @@ class _CalmingCenterScreenState extends State<CalmingCenterScreen>
                                   ),
                                 ),
 
-                                // Core breathing circle with soft glow
-                                Container(
-                                  width: coreDiameter,
-                                  height: coreDiameter,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    gradient: RadialGradient(
-                                      center: const Alignment(-0.25, -0.25),
-                                      radius: 0.95,
-                                      colors: coreGradientColors,
-                                    ),
-                                    border: Border.all(
-                                      color: coreBorderColor,
-                                      width: 1.5,
-                                    ),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: glowColor.withValues(
-                                          alpha: isDark
-                                              ? 0.20 + 0.14 * breathScale
-                                              : 0.18 + 0.14 * breathScale,
-                                        ),
-                                        blurRadius: 20 + 16 * breathScale,
-                                        spreadRadius: 2 + 4 * breathScale,
+                                // Core breathing circle with soft glow and tap-to-start
+                                Semantics(
+                                  button: !_isStarted,
+                                  label: _isStarted
+                                      ? phaseLabel
+                                      : 'Tap to Start breathing exercise',
+                                  child: Container(
+                                    width: coreDiameter,
+                                    height: coreDiameter,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      gradient: RadialGradient(
+                                        center: const Alignment(-0.25, -0.25),
+                                        radius: 0.95,
+                                        colors: coreGradientColors,
                                       ),
-                                    ],
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 18,
+                                      border: Border.all(
+                                        color: coreBorderColor,
+                                        width: 1.5,
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: glowColor.withValues(
+                                            alpha: isDark
+                                                ? 0.20 + 0.14 * breathScale
+                                                : 0.18 + 0.14 * breathScale,
+                                          ),
+                                          blurRadius: 20 + 16 * breathScale,
+                                          spreadRadius: 2 + 4 * breathScale,
+                                        ),
+                                      ],
                                     ),
-                                    child: AnimatedSwitcher(
-                                      duration: const Duration(milliseconds: 350),
-                                      child: FittedBox(
-                                        key: ValueKey<String>(phaseLabel),
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          phaseLabel,
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          textAlign: TextAlign.center,
-                                          style: theme.textTheme.titleMedium
-                                              ?.copyWith(
-                                            fontSize: 19,
-                                            fontWeight: FontWeight.w600,
-                                            letterSpacing: 0.4,
-                                            color: circleTextColor,
+                                    child: Material(
+                                      type: MaterialType.transparency,
+                                      shape: const CircleBorder(),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: _isStarted
+                                            ? null
+                                            : _startBreathing,
+                                        splashColor: circleTextColor.withValues(
+                                          alpha: 0.16,
+                                        ),
+                                        highlightColor:
+                                            circleTextColor.withValues(
+                                          alpha: 0.08,
+                                        ),
+                                        child: Center(
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 18,
+                                            ),
+                                            child: AnimatedSwitcher(
+                                              duration: const Duration(
+                                                milliseconds: 350,
+                                              ),
+                                              child: FittedBox(
+                                                key: ValueKey<String>(
+                                                  phaseLabel,
+                                                ),
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  phaseLabel,
+                                                  maxLines: 1,
+                                                  softWrap: false,
+                                                  textAlign: TextAlign.center,
+                                                  style: theme
+                                                      .textTheme.titleMedium
+                                                      ?.copyWith(
+                                                    fontSize: 19,
+                                                    fontWeight: FontWeight.w600,
+                                                    letterSpacing: 0.4,
+                                                    color: circleTextColor,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),

@@ -66,12 +66,11 @@ void main() {
 
     // Tap SOS button to navigate to CalmingCenterScreen.
     await tester.tap(sosFinder);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
 
     expect(find.byType(CalmingCenterScreen), findsOneWidget);
     expect(find.text('Calming Center'), findsOneWidget);
-    expect(find.text('Breathe In'), findsOneWidget);
+    expect(find.text('Tap to Start'), findsOneWidget);
 
     // Navigate back cleanly and verify AnimationController disposes without error.
     await tester.tap(find.byType(BackButton));
@@ -80,7 +79,7 @@ void main() {
     expect(find.byType(SosButton), findsOneWidget);
   });
 
-  testWidgets('CalmingCenterScreen cycles continuously through 4-4-4 breathing phases',
+  testWidgets('CalmingCenterScreen waits for tap then cycles continuously through 4-4-4 phases',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       const MaterialApp(
@@ -88,21 +87,36 @@ void main() {
       ),
     );
 
-    // Phase 1 (0s - 4s): Breathe In
+    // Initial idle state: waits for user interaction.
     expect(find.text('Calming Center'), findsOneWidget);
+    expect(find.text('Tap to Start'), findsOneWidget);
+    expect(find.text('Breathe In'), findsNothing);
+
+    // Even after time passes, it stays idle until tapped.
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('Tap to Start'), findsOneWidget);
+
+    // Tap the circle to begin Phase 1 (0s - 4s): Breathe In.
+    await tester.tap(find.text('Tap to Start'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Breathe In'), findsOneWidget);
 
-    // Advance to 5s -> Phase 2 (4s - 8s): Hold
+    // Tapping again while running should not pause or reset the cycle.
+    await tester.tap(find.text('Breathe In'));
+    await tester.pump();
+
+    // Advance into Phase 2 (4s - 8s): Hold.
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Hold'), findsOneWidget);
 
-    // Advance to 9s -> Phase 3 (8s - 12s): Breathe Out
+    // Advance into Phase 3 (8s - 12s): Breathe Out.
     await tester.pump(const Duration(seconds: 4));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Breathe Out'), findsOneWidget);
 
-    // Advance past 12s -> Loops seamlessly back to Phase 1: Breathe In
+    // Advance past 12s -> Loops seamlessly back to Phase 1: Breathe In.
     await tester.pump(const Duration(seconds: 4));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Breathe In'), findsOneWidget);
