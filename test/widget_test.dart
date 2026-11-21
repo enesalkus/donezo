@@ -1,9 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:anxiety/main.dart';
-import 'package:anxiety/constants/app_constants.dart';
+import 'package:Donezo/main.dart';
+import 'package:Donezo/constants/app_constants.dart';
 
 void main() {
-  testWidgets('MindSafe app smoke test and title verification', (WidgetTester tester) async {
+  testWidgets('MindSafe app smoke test and title verification',
+      (WidgetTester tester) async {
     // Build our app and trigger a frame.
     await tester.pumpWidget(const MindSafeApp());
     await tester.pumpAndSettle();

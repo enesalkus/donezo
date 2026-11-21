@@ -7,6 +7,8 @@ import '../widgets/add_task_dialog.dart';
 import '../widgets/check_item_tile.dart';
 import '../widgets/checklist_progress_card.dart';
 import '../widgets/empty_checklist_view.dart';
+import '../widgets/sos_button.dart';
+import 'calming_center_screen.dart';
 
 /// Main screen of the Anxiety app.
 /// Displays home verification tasks, reassuring progress indicators,
@@ -68,6 +70,14 @@ class HomeScreen extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+
+  void _handleSosPressed(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const CalmingCenterScreen(),
       ),
     );
   }
@@ -176,7 +186,7 @@ class HomeScreen extends StatelessWidget {
                       onAddTask: () => _openAddTaskDialog(context, checklistProvider),
                     )
                   : ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                       physics: const BouncingScrollPhysics(),
                       children: [
                         // Mindful Progress Summary Card
@@ -234,12 +244,53 @@ class HomeScreen extends StatelessWidget {
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openAddTaskDialog(context, checklistProvider),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text(
-          'Add Task',
-          style: TextStyle(fontWeight: FontWeight.w700),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final useCompactFab = constraints.maxWidth < 340 || textScale > 1.15;
+
+            return SizedBox(
+              width: double.infinity,
+              height: 56,
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  Align(
+                    alignment: Alignment.center,
+                    child: SosButton(
+                      onPressed: () => _handleSosPressed(context),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: useCompactFab
+                        ? FloatingActionButton(
+                            tooltip: 'Add Task',
+                            onPressed: () =>
+                                _openAddTaskDialog(context, checklistProvider),
+                            child: const Icon(Icons.add_rounded),
+                          )
+                        : FloatingActionButton.extended(
+                            onPressed: () =>
+                                _openAddTaskDialog(context, checklistProvider),
+                            extendedPadding:
+                                const EdgeInsets.symmetric(horizontal: 14),
+                            extendedIconLabelSpacing: 6,
+                            icon: const Icon(Icons.add_rounded, size: 20),
+                            label: const Text(
+                              'Add Task',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );

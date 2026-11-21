@@ -1,0 +1,98 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:Donezo/main.dart';
+import 'package:Donezo/screens/calming_center_screen.dart';
+import 'package:Donezo/widgets/sos_button.dart';
+
+void main() {
+  testWidgets(
+      'SOS button floats at bottom center aligned with Add Task FAB and navigates to Calming Center',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const MindSafeApp());
+    await tester.pumpAndSettle();
+
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.bottomNavigationBar, isNull);
+
+    final sosFinder = find.byType(SosButton);
+    final fabFinder = find.byType(FloatingActionButton);
+
+    expect(sosFinder, findsOneWidget);
+    expect(find.text('SOS'), findsOneWidget);
+    expect(fabFinder, findsOneWidget);
+
+    final sosRect = tester.getRect(sosFinder);
+    final fabRect = tester.getRect(fabFinder);
+    final scaffoldRect = tester.getRect(find.byType(Scaffold));
+
+    // Confirm SOS button is horizontally centered and aligned vertically with the Add Task FAB.
+    expect(sosRect.center.dx, closeTo(scaffoldRect.center.dx, 1.0));
+    expect(sosRect.center.dy, closeTo(fabRect.center.dy, 2.0));
+
+    // Confirm SOS button and Add Task FAB do not overlap.
+    expect(sosRect.overlaps(fabRect), isFalse);
+
+    // Tap SOS button to navigate to CalmingCenterScreen.
+    await tester.tap(sosFinder);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byType(CalmingCenterScreen), findsOneWidget);
+    expect(find.text('Calming Center'), findsOneWidget);
+    expect(find.text('Breathe In'), findsOneWidget);
+
+    // Navigate back cleanly and verify AnimationController disposes without error.
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(CalmingCenterScreen), findsNothing);
+    expect(find.byType(SosButton), findsOneWidget);
+  });
+
+  testWidgets('CalmingCenterScreen cycles continuously through 4-4-4 breathing phases',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CalmingCenterScreen(),
+      ),
+    );
+
+    // Phase 1 (0s - 4s): Breathe In
+    expect(find.text('Calming Center'), findsOneWidget);
+    expect(find.text('Breathe In'), findsOneWidget);
+
+    // Advance to 5s -> Phase 2 (4s - 8s): Hold
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Hold'), findsOneWidget);
+
+    // Advance to 9s -> Phase 3 (8s - 12s): Breathe Out
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Breathe Out'), findsOneWidget);
+
+    // Advance past 12s -> Loops seamlessly back to Phase 1: Breathe In
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Breathe In'), findsOneWidget);
+  });
+
+  testWidgets('SOS button and Calming Center adapt cleanly to Dark theme',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const MindSafeApp());
+    await tester.pumpAndSettle();
+
+    // Toggle to dark mode via AppBar theme button.
+    await tester.tap(find.byTooltip('Switch to Dark Theme'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SosButton), findsOneWidget);
+    expect(find.text('SOS'), findsOneWidget);
+
+    await tester.tap(find.byType(SosButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byType(CalmingCenterScreen), findsOneWidget);
+    expect(find.text('Calming Center'), findsOneWidget);
+  });
+}

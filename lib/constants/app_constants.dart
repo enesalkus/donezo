@@ -6,7 +6,7 @@ class AppConstants {
   AppConstants._();
 
   /// Application Name - used in main.dart, app bars, dialogs, etc.
-  static const String appName = 'Anxiety';
+  static const String appName = 'Donezo';
 
   // ---------------------------------------------------------------------------
   // MindSafe Calming Teal Palette (Color Tokens)
@@ -22,7 +22,8 @@ class AppConstants {
   static const Color accentMint = Color(0xFF3EA89F);
   static const Color softSage = Color(0xFF80CBC4);
   static const Color pastelTeal = Color(0xFFE0F2F1);
-  static const Color sereneGreen = Color(0xFF2E7D32); // Grounded green for confirmed safety
+  static const Color sereneGreen =
+      Color(0xFF2E7D32); // Grounded green for confirmed safety
 
   // Light Theme Palette
   static const Color lightBackground = Color(0xFFF3F7F6);
@@ -43,6 +44,15 @@ class AppConstants {
   static const Color darkTextSecondary = Color(0xFF8BA5A2);
   static const Color darkBorder = Color(0xFF243E3B);
   static const Color darkCompletedCard = Color(0xFF152C2A);
+
+  // SOS / Panic Support Calming Alert Palette (Soft Warm Coral-Rose)
+  // Visually distinct for immediate access without feeling harsh or alarming.
+  static const Color sosLightBackground = Color(0xFFC2524B);
+  static const Color sosLightForeground = Color(0xFFFFFFFF);
+  static const Color sosLightBorder = Color(0xFFE7A9A4);
+  static const Color sosDarkBackground = Color(0xFFE07A73);
+  static const Color sosDarkForeground = Color(0xFF0F1B1A);
+  static const Color sosDarkBorder = Color(0xFFF2ACA7);
 
   // UI Strings
   static const String dailyRoutineTitle = 'Daily Routine';
