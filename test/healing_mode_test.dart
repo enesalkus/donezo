@@ -26,41 +26,83 @@ void main() {
     await DatabaseHelper.instance.close();
   });
 
-  group('HealingProvider weekly step-down algorithm & persistence', () {
-    test('steps down weekly quota by 1 per elapsed week and clamps at 0',
+  group('HealingProvider daily quota & custom weekly step-down algorithm', () {
+    test('resets photosUsedToday on new calendar day while keeping currentDailyQuota',
+        () async {
+      final day1 = DateTime(2026, 11, 1, 22, 30);
+      final provider = HealingProvider();
+      await provider.initialize(now: day1);
+
+      provider.enableHealingMode(
+        initialDailyQuota: 5,
+        weeklyDecrement: 2,
+        now: day1,
+      );
+      provider.recordPhotoTaken(now: day1);
+      provider.recordPhotoTaken(now: day1);
+      await provider.pendingWrites;
+
+      expect(provider.currentDailyQuota, 5);
+      expect(provider.weeklyDecrement, 2);
+      expect(provider.photosUsedToday, 2);
+      expect(provider.remainingPhotosToday, 3);
+      expect(provider.lastQuotaDate, '2026-11-01');
+
+      // Same calendar day: no reset.
+      expect(
+        provider.evaluateRollovers(now: DateTime(2026, 11, 1, 23, 55)),
+        isFalse,
+      );
+      expect(provider.photosUsedToday, 2);
+
+      // Next calendar day (even < 24 hours later): resets photosUsedToday to 0, keeps daily quota at 5.
+      final day2 = DateTime(2026, 11, 2, 7, 15);
+      expect(provider.evaluateRollovers(now: day2), isTrue);
+      await provider.pendingWrites;
+
+      expect(provider.weekNumber, 1);
+      expect(provider.currentDailyQuota, 5);
+      expect(provider.photosUsedToday, 0);
+      expect(provider.remainingPhotosToday, 5);
+      expect(provider.lastQuotaDate, '2026-11-02');
+
+      // Confirm persisted across restart.
+      final restarted = HealingProvider();
+      await restarted.initialize(now: day2);
+      expect(restarted.isEnabled, isTrue);
+      expect(restarted.currentDailyQuota, 5);
+      expect(restarted.photosUsedToday, 0);
+      expect(restarted.lastQuotaDate, '2026-11-02');
+    });
+
+    test('steps down daily quota by custom weeklyDecrement and clamps at 0',
         () async {
       final startDate = DateTime(2026, 11, 1, 9, 0);
       final provider = HealingProvider();
       await provider.initialize(now: startDate);
 
-      provider.enableHealingMode(7, now: startDate);
-      provider.recordPhotoTaken();
-      provider.recordPhotoTaken();
-      provider.recordPhotoTaken();
+      provider.enableHealingMode(
+        initialDailyQuota: 5,
+        weeklyDecrement: 2,
+        now: startDate,
+      );
+      provider.recordPhotoTaken(now: startDate);
       await provider.pendingWrites;
 
-      expect(provider.isEnabled, isTrue);
-      expect(provider.weekNumber, 1);
-      expect(provider.initialQuota, 7);
-      expect(provider.currentQuota, 7);
-      expect(provider.photosUsed, 3);
-      expect(provider.remainingPhotos, 4);
-      expect(provider.canTakePhoto, isTrue);
-
-      // Day 6: still Week 1, no rollover.
+      // Day 6: still Week 1, quota remains 5, daily counter reset.
       expect(
-        provider.evaluateWeeklyRollover(
+        provider.evaluateRollovers(
           now: startDate.add(const Duration(days: 6)),
         ),
-        isFalse,
+        isTrue,
       );
       expect(provider.weekNumber, 1);
-      expect(provider.currentQuota, 7);
-      expect(provider.photosUsed, 3);
+      expect(provider.currentDailyQuota, 5);
+      expect(provider.photosUsedToday, 0);
 
-      // Day 7: rolls over to Week 2, quota drops to 6, photosUsed resets to 0.
+      // Day 7: rolls over to Week 2, daily quota steps down 5 - 2 = 3.
       expect(
-        provider.evaluateWeeklyRollover(
+        provider.evaluateRollovers(
           now: startDate.add(const Duration(days: 7)),
         ),
         isTrue,
@@ -68,86 +110,62 @@ void main() {
       await provider.pendingWrites;
 
       expect(provider.weekNumber, 2);
-      expect(provider.currentQuota, 6);
-      expect(provider.photosUsed, 0);
-      expect(provider.remainingPhotos, 6);
-      expect(provider.weekStartDate, startDate.add(const Duration(days: 7)));
+      expect(provider.currentDailyQuota, 3);
+      expect(provider.photosUsedToday, 0);
+      expect(provider.remainingPhotosToday, 3);
 
-      // Verify rollover persisted across restart, and multi-week jump clamps at 0.
+      // Day 21 (2 more weeks elapsed -> -4 from 3 -> clamped at 0).
       final restarted = HealingProvider();
       await restarted.initialize(
-        now: startDate.add(const Duration(days: 70)),
+        now: startDate.add(const Duration(days: 21)),
       );
-      expect(restarted.isEnabled, isTrue);
-      expect(restarted.weekNumber, 11);
-      expect(restarted.currentQuota, 0);
-      expect(restarted.photosUsed, 0);
-      expect(restarted.remainingPhotos, 0);
+      expect(restarted.weekNumber, 4);
+      expect(restarted.currentDailyQuota, 0);
+      expect(restarted.remainingPhotosToday, 0);
       expect(restarted.canTakePhoto, isFalse);
     });
 
-    test('enforces quota limit when photosUsed reaches currentQuota', () async {
-      final startDate = DateTime(2026, 11, 1);
-      final provider = HealingProvider();
-      await provider.initialize(now: startDate);
-
-      // Inactive Healing Mode allows unlimited photos.
-      expect(provider.canTakePhoto, isTrue);
-
-      provider.enableHealingMode(3, now: startDate);
-      expect(provider.canTakePhoto, isTrue);
-      expect(provider.remainingPhotos, 3);
-
-      provider.recordPhotoTaken();
-      provider.recordPhotoTaken();
-      expect(provider.canTakePhoto, isTrue);
-      expect(provider.remainingPhotos, 1);
-
-      provider.recordPhotoTaken();
-      await provider.pendingWrites;
-      expect(provider.photosUsed, 3);
-      expect(provider.remainingPhotos, 0);
-      expect(provider.canTakePhoto, isFalse);
-    });
-
-    test('persists resetCurrentQuota and disableHealingMode across restarts',
+    test('persists resetTodayQuota and disableHealingMode across restarts',
         () async {
-      final startDate = DateTime(2026, 11, 1);
+      final startDate = DateTime(2026, 11, 1, 10, 0);
       final provider = HealingProvider();
       await provider.initialize(now: startDate);
 
-      provider.enableHealingMode(4, now: startDate);
-      provider.recordPhotoTaken();
-      provider.recordPhotoTaken();
+      provider.enableHealingMode(
+        initialDailyQuota: 4,
+        weeklyDecrement: 1,
+        now: startDate,
+      );
+      provider.recordPhotoTaken(now: startDate);
+      provider.recordPhotoTaken(now: startDate);
       await provider.pendingWrites;
-      expect(provider.photosUsed, 2);
+      expect(provider.photosUsedToday, 2);
 
-      // Reset current quota back to 0 used.
-      provider.resetCurrentQuota();
+      provider.resetTodayQuota(now: startDate);
       await provider.pendingWrites;
-      expect(provider.photosUsed, 0);
-      expect(provider.remainingPhotos, 4);
+      expect(provider.photosUsedToday, 0);
+      expect(provider.remainingPhotosToday, 4);
 
       final afterReset = HealingProvider();
-      await afterReset.initialize(now: startDate.add(const Duration(days: 1)));
+      await afterReset.initialize(now: startDate);
       expect(afterReset.isEnabled, isTrue);
-      expect(afterReset.photosUsed, 0);
-      expect(afterReset.currentQuota, 4);
+      expect(afterReset.photosUsedToday, 0);
+      expect(afterReset.currentDailyQuota, 4);
 
-      // Disable Healing Mode and confirm persistence.
       afterReset.disableHealingMode();
       await afterReset.pendingWrites;
       expect(afterReset.isEnabled, isFalse);
       expect(afterReset.canTakePhoto, isTrue);
 
       final afterDisable = HealingProvider();
-      await afterDisable.initialize(now: startDate.add(const Duration(days: 2)));
+      await afterDisable.initialize(now: startDate);
       expect(afterDisable.isEnabled, isFalse);
+      expect(afterDisable.weekNumber, 1);
       expect(afterDisable.canTakePhoto, isTrue);
     });
   });
 
-  group('HealingModeCard & elevated foreground SOS dialog overlay', () {
+  group('HealingModeCard, two-step confirmations & animated SOS overlay', () {
     Future<MindSafeApp> buildApp({
       HealingProvider? healingProvider,
     }) async {
@@ -167,61 +185,114 @@ void main() {
     }
 
     testWidgets(
-        'toggles inactive/active states and keeps foreground SosButton tappable above Reset Quota dialog',
+        'configures daily quota & weekly decrement and enforces two-step Reset Quota confirmation',
         (WidgetTester tester) async {
       await tester.pumpWidget(await buildApp());
       await tester.pumpAndSettle();
 
-      // Inactive HealingModeCard is shown below ChecklistProgressCard.
-      expect(find.byType(HealingModeCard), findsOneWidget);
-      expect(find.text('Healing Mode'), findsOneWidget);
-      expect(
-        find.text(
-          'Ready to trust your memory? Gradually reduce photo-checking habits at your own pace.',
-        ),
-        findsOneWidget,
-      );
-
-      // Tap inactive card -> opens Healing Mode Setup Dialog.
+      // Open setup dialog from inactive HealingModeCard.
       await tester.tap(find.byType(HealingModeCard));
       await tester.pumpAndSettle();
-      expect(find.text('Start Healing Mode'), findsWidgets);
-      expect(find.text('7 photos / week'), findsOneWidget);
 
-      // Start Healing Mode with default quota (7).
+      expect(find.text('5 photos / day'), findsOneWidget);
+      expect(find.text('-1 photo / week'), findsOneWidget);
+
+      // Increase weekly reduction to 2 photos/week.
+      await tester.tap(find.byTooltip('Increase weekly reduction'));
+      await tester.pumpAndSettle();
+      expect(find.text('-2 photos / week'), findsOneWidget);
+
+      // Start Healing Mode.
       await tester.tap(find.widgetWithText(FilledButton, 'Start Healing Mode'));
       await tester.pumpAndSettle();
 
-      // Card switches to active state with weekly progress and Reset Quota button.
       expect(find.text('Healing Mode Active'), findsOneWidget);
-      expect(find.text('Week 1 • 7 / 7 photos left'), findsOneWidget);
-      expect(find.text('Reset Quota'), findsOneWidget);
+      expect(find.text('Week 1 • 5 / 5 photos left today'), findsOneWidget);
+      expect(find.text('-2/week'), findsOneWidget);
 
-      // Tap Reset Quota -> opens confirmation dialog with elevated foreground SosButton.
+      // Step 1: Tap Reset Quota -> opens "Reset Today's Quota?" dialog.
       await tester.tap(find.text('Reset Quota'));
       await tester.pumpAndSettle();
+      expect(find.text("Reset Today's Quota?"), findsOneWidget);
 
-      expect(find.text('Reset Weekly Quota?'), findsOneWidget);
-
-      // Two SosButtons exist in the tree (HomeScreen underneath + foreground overlay on top).
-      final overlaySos = find.byType(SosButton).last;
-      expect(overlaySos, findsOneWidget);
-
-      // Tapping foreground SosButton dismisses dialog and navigates to CalmingCenterScreen.
-      await tester.tap(overlaySos);
+      // Confirm Step 1 -> opens Step 2 ("Are You Sure?") with scaled foreground SosButton.
+      await tester.tap(find.widgetWithText(FilledButton, 'Reset'));
       await tester.pumpAndSettle();
+      expect(find.text('Are You Sure?'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Yes, Reset'), findsOneWidget);
 
-      expect(find.text('Reset Weekly Quota?'), findsNothing);
-      expect(find.byType(CalmingCenterScreen), findsOneWidget);
-      expect(find.text('Calming Center'), findsOneWidget);
+      // Verify elevated foreground SosButton is scaled > 1.0x above the dimmed dialog.
+      final animatedScale = tester.widget<AnimatedScale>(
+        find.ancestor(
+          of: find.byType(SosButton).last,
+          matching: find.byType(AnimatedScale),
+        ),
+      );
+      expect(animatedScale.scale, greaterThan(1.1));
+
+      // Confirm Step 2 -> resets today's quota.
+      await tester.tap(find.widgetWithText(FilledButton, 'Yes, Reset'));
+      await tester.pumpAndSettle();
+      expect(find.text('Are You Sure?'), findsNothing);
+      expect(find.text("Today's photo quota has been reset."), findsOneWidget);
     });
 
-    testWidgets('shows supportive quota-reached dialog when quota is exhausted',
+    testWidgets(
+        'enforces two-step Turn Off confirmation and navigates via animated foreground SosButton',
         (WidgetTester tester) async {
       final healingProvider = HealingProvider();
       await healingProvider.initialize();
-      healingProvider.enableHealingMode(3);
-      healingProvider.recordPhotoTaken();
+      healingProvider.enableHealingMode(
+        initialDailyQuota: 5,
+        weeklyDecrement: 1,
+      );
+      await healingProvider.pendingWrites;
+
+      await tester.pumpWidget(await buildApp(healingProvider: healingProvider));
+      await tester.pumpAndSettle();
+
+      // Step 1: Tap active HealingModeCard -> opens "Pause Healing Mode?".
+      await tester.tap(find.text('Healing Mode Active'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pause Healing Mode?'), findsOneWidget);
+
+      // Tap "Turn Off Anyway" -> opens Step 2 ("Are You Sure?").
+      await tester.tap(find.text('Turn Off Anyway'));
+      await tester.pumpAndSettle();
+      expect(find.text('Are You Sure?'), findsOneWidget);
+      expect(find.text('Yes, Turn Off'), findsOneWidget);
+
+      // Tap foreground SosButton during Step 2 -> plays scale animation, dismisses dialog, opens CalmingCenterScreen.
+      await tester.tap(find.byType(SosButton).last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Are You Sure?'), findsNothing);
+      expect(find.byType(CalmingCenterScreen), findsOneWidget);
+      expect(healingProvider.isEnabled, isTrue);
+
+      // Return to HomeScreen and complete two-step Turn Off.
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Healing Mode Active'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Turn Off Anyway'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Yes, Turn Off'));
+      await tester.pumpAndSettle();
+
+      expect(healingProvider.isEnabled, isFalse);
+      expect(find.text('Healing Mode'), findsOneWidget);
+    });
+
+    testWidgets('shows daily quota-reached dialog when daily quota is exhausted',
+        (WidgetTester tester) async {
+      final healingProvider = HealingProvider();
+      await healingProvider.initialize();
+      healingProvider.enableHealingMode(
+        initialDailyQuota: 2,
+        weeklyDecrement: 1,
+      );
       healingProvider.recordPhotoTaken();
       healingProvider.recordPhotoTaken();
       await healingProvider.pendingWrites;
@@ -229,14 +300,13 @@ void main() {
       await tester.pumpWidget(await buildApp(healingProvider: healingProvider));
       await tester.pumpAndSettle();
 
-      // Tap the first task's camera button when quota is 0 remaining.
       await tester.tap(find.byIcon(Icons.camera_alt_outlined).first);
       await tester.pumpAndSettle();
 
-      expect(find.text('Weekly Photo Quota Reached'), findsOneWidget);
+      expect(find.text('Daily Photo Quota Reached'), findsOneWidget);
       expect(
         find.text(
-          "You've reached your photo quota for this week. Trust your memory—you've got this.",
+          "You've reached your photo quota for today. Trust your memory—you've got this. Your quota will refresh tomorrow.",
         ),
         findsOneWidget,
       );

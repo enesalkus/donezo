@@ -14,9 +14,13 @@ class PreferencesService {
   static const String _keyIsVacationMode = 'is_vacation_mode';
   static const String _keyIsFirstLaunch = 'is_first_launch';
   static const String _keyIsHealingModeEnabled = 'is_healing_mode_enabled';
-  static const String _keyHealingInitialQuota = 'healing_initial_quota';
-  static const String _keyHealingCurrentQuota = 'healing_current_quota';
-  static const String _keyHealingPhotosUsed = 'healing_photos_used';
+  static const String _keyHealingInitialDailyQuota =
+      'healing_initial_daily_quota';
+  static const String _keyHealingCurrentDailyQuota =
+      'healing_current_daily_quota';
+  static const String _keyHealingWeeklyDecrement = 'healing_weekly_decrement';
+  static const String _keyHealingPhotosUsedToday = 'healing_photos_used_today';
+  static const String _keyHealingLastQuotaDate = 'healing_last_quota_date';
   static const String _keyHealingWeekNumber = 'healing_week_number';
   static const String _keyHealingWeekStartDate = 'healing_week_start_date';
 
@@ -72,40 +76,68 @@ class PreferencesService {
     await prefs.setBool(_keyIsHealingModeEnabled, value);
   }
 
-  /// Returns the starting weekly photo quota chosen when enabling Healing Mode.
-  Future<int> getHealingInitialQuota() async {
+  /// Returns the starting daily photo quota chosen when enabling Healing Mode.
+  Future<int> getHealingInitialDailyQuota() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_keyHealingInitialQuota) ?? 7;
+    return prefs.getInt(_keyHealingInitialDailyQuota) ?? 5;
   }
 
-  /// Persists the starting weekly photo quota.
-  Future<void> setHealingInitialQuota(int value) async {
+  /// Persists the starting daily photo quota.
+  Future<void> setHealingInitialDailyQuota(int value) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_keyHealingInitialQuota, value);
+    await prefs.setInt(_keyHealingInitialDailyQuota, value);
   }
 
-  /// Returns the active weekly photo quota (steps down by 1 each week).
-  Future<int> getHealingCurrentQuota() async {
+  /// Returns the active daily photo quota (steps down each week by weeklyDecrement).
+  Future<int> getHealingCurrentDailyQuota() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_keyHealingCurrentQuota) ?? 7;
+    return prefs.getInt(_keyHealingCurrentDailyQuota) ?? 5;
   }
 
-  /// Persists the active weekly photo quota.
-  Future<void> setHealingCurrentQuota(int value) async {
+  /// Persists the active daily photo quota.
+  Future<void> setHealingCurrentDailyQuota(int value) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_keyHealingCurrentQuota, value);
+    await prefs.setInt(_keyHealingCurrentDailyQuota, value);
   }
 
-  /// Returns how many photos have been used in the current Healing Mode week.
-  Future<int> getHealingPhotosUsed() async {
+  /// Returns the user-defined number of photos reduced from the daily quota each week.
+  Future<int> getHealingWeeklyDecrement() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_keyHealingPhotosUsed) ?? 0;
+    return prefs.getInt(_keyHealingWeeklyDecrement) ?? 1;
   }
 
-  /// Persists how many photos have been used in the current week.
-  Future<void> setHealingPhotosUsed(int value) async {
+  /// Persists the user-defined weekly reduction amount.
+  Future<void> setHealingWeeklyDecrement(int value) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_keyHealingPhotosUsed, value);
+    await prefs.setInt(_keyHealingWeeklyDecrement, value);
+  }
+
+  /// Returns how many photos have been used on the current calendar day.
+  Future<int> getHealingPhotosUsedToday() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_keyHealingPhotosUsedToday) ?? 0;
+  }
+
+  /// Persists how many photos have been used today.
+  Future<void> setHealingPhotosUsedToday(int value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_keyHealingPhotosUsedToday, value);
+  }
+
+  /// Returns the ISO-8601 `YYYY-MM-DD` date string of the last tracked quota day.
+  Future<String?> getHealingLastQuotaDate() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyHealingLastQuotaDate);
+  }
+
+  /// Persists (or clears when `null`) the ISO-8601 `YYYY-MM-DD` date string.
+  Future<void> setHealingLastQuotaDate(String? value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (value == null) {
+      await prefs.remove(_keyHealingLastQuotaDate);
+    } else {
+      await prefs.setString(_keyHealingLastQuotaDate, value);
+    }
   }
 
   /// Returns the current week number in Healing Mode (defaults to `1`).

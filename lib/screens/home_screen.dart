@@ -100,11 +100,11 @@ class HomeScreen extends StatelessWidget {
             children: [
               Icon(Icons.spa_rounded, color: accent, size: 24),
               const SizedBox(width: 8),
-              const Expanded(child: Text('Weekly Photo Quota Reached')),
+              const Expanded(child: Text('Daily Photo Quota Reached')),
             ],
           ),
           content: Text(
-            "You've reached your photo quota for this week. Trust your memory—you've got this.",
+            "You've reached your photo quota for today. Trust your memory—you've got this. Your quota will refresh tomorrow.",
             style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
           ),
           actions: [
@@ -131,7 +131,7 @@ class HomeScreen extends StatelessWidget {
     HealingProvider healingProvider,
     CheckItem item,
   ) async {
-    healingProvider.evaluateWeeklyRollover();
+    healingProvider.evaluateRollovers();
 
     if (!healingProvider.canTakePhoto) {
       _showQuotaReachedDialog(context);

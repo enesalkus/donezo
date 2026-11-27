@@ -3,9 +3,9 @@ import '../constants/app_constants.dart';
 import '../providers/healing_provider.dart';
 import 'sos_button.dart';
 
-/// Displays a modal dialog over a dimmed backdrop while keeping the floating
-/// [SosButton] elevated, bright, and tappable at the exact bottom-center
-/// coordinates of [HomeScreen].
+/// Displays a modal dialog over a dimmed backdrop while keeping an enlarged,
+/// animated [SosButton] elevated, bright, and tappable at the bottom-center
+/// of the screen.
 Future<T?> showSosOverlayDialog<T>({
   required BuildContext context,
   required WidgetBuilder dialogBuilder,
@@ -23,7 +23,7 @@ Future<T?> showSosOverlayDialog<T>({
         children: [
           Center(
             child: Padding(
-              padding: const EdgeInsets.only(bottom: 72),
+              padding: const EdgeInsets.only(bottom: 84),
               child: dialogBuilder(dialogContext),
             ),
           ),
@@ -38,9 +38,10 @@ Future<T?> showSosOverlayDialog<T>({
                 child: SizedBox(
                   height: 56,
                   child: Center(
-                    child: SosButton(
-                      onPressed: () {
-                        Navigator.of(dialogContext).pop();
+                    child: _ElevatedOverlaySosButton(
+                      onActivated: () {
+                        Navigator.of(dialogContext)
+                            .popUntil((route) => route is! PopupRoute);
                         onSosPressed();
                       },
                     ),
@@ -64,8 +65,62 @@ Future<T?> showSosOverlayDialog<T>({
   );
 }
 
-/// Interactive MindSafe card displaying Healing Mode status, weekly photo quota
-/// progress, setup flow, quota reset, and compassionate pause confirmation.
+/// Foreground SOS button rendered at an elevated `1.18x` scale above dimmed
+/// dialogs with a smooth press scale-down/scale-up animation before navigating.
+class _ElevatedOverlaySosButton extends StatefulWidget {
+  final VoidCallback onActivated;
+
+  const _ElevatedOverlaySosButton({required this.onActivated});
+
+  @override
+  State<_ElevatedOverlaySosButton> createState() =>
+      _ElevatedOverlaySosButtonState();
+}
+
+class _ElevatedOverlaySosButtonState extends State<_ElevatedOverlaySosButton> {
+  static const double _restingScale = 1.18;
+  static const double _pressedScale = 1.06;
+  static const double _releaseScale = 1.24;
+
+  double _scale = _restingScale;
+  bool _isAnimating = false;
+
+  Future<void> _handlePressed() async {
+    if (_isAnimating) return;
+    setState(() {
+      _isAnimating = true;
+      _scale = _pressedScale;
+    });
+
+    await Future<void>.delayed(const Duration(milliseconds: 90));
+    if (!mounted) return;
+
+    setState(() {
+      _scale = _releaseScale;
+    });
+
+    await Future<void>.delayed(const Duration(milliseconds: 110));
+    if (!mounted) return;
+
+    widget.onActivated();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedScale(
+      scale: _scale,
+      duration: const Duration(milliseconds: 110),
+      curve: Curves.easeInOut,
+      child: SosButton(
+        onPressed: _handlePressed,
+      ),
+    );
+  }
+}
+
+/// Interactive MindSafe card displaying Healing Mode status, daily photo quota
+/// progress, weekly step-down setup, two-step confirmation dialogs, and
+/// foreground SOS support.
 class HealingModeCard extends StatelessWidget {
   final HealingProvider healingProvider;
   final VoidCallback onOpenCalmingCenter;
@@ -77,7 +132,8 @@ class HealingModeCard extends StatelessWidget {
   });
 
   void _showSetupDialog(BuildContext context) {
-    int selectedQuota = 7;
+    int selectedDailyQuota = 5;
+    int selectedWeeklyDecrement = 1;
 
     showDialog<void>(
       context: context,
@@ -87,11 +143,20 @@ class HealingModeCard extends StatelessWidget {
         final secondaryText = isDark
             ? AppConstants.darkTextSecondary
             : AppConstants.lightTextSecondary;
+        final primaryText =
+            isDark ? AppConstants.darkTextPrimary : AppConstants.lightTextPrimary;
         final primaryAccent =
             isDark ? AppConstants.accentMint : AppConstants.primaryTeal;
 
         return StatefulBuilder(
           builder: (context, setState) {
+            final dailyLabel = selectedDailyQuota == 1
+                ? '1 photo / day'
+                : '$selectedDailyQuota photos / day';
+            final reductionLabel = selectedWeeklyDecrement == 1
+                ? '-1 photo / week'
+                : '-$selectedWeeklyDecrement photos / week';
+
             return AlertDialog(
               title: Row(
                 children: [
@@ -106,60 +171,142 @@ class HealingModeCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Choose your starting weekly photo quota. Each week, your quota gently steps down by 1 photo to help build confidence in your memory.',
+                      'Set your starting daily photo limit and how many photos to step down each week to gradually build trust in your memory.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: secondaryText,
                         height: 1.4,
                       ),
                     ),
-                    const SizedBox(height: 20),
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? AppConstants.darkSurfaceSecondary
-                              : AppConstants.pastelTeal,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Text(
-                          '$selectedQuota photos / week',
-                          style: theme.textTheme.titleMedium?.copyWith(
+                    const SizedBox(height: 18),
+
+                    // Starting Daily Photo Quota selector (1-15, default 5)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Starting Daily Quota',
+                          style: theme.textTheme.labelLarge?.copyWith(
                             fontWeight: FontWeight.w700,
-                            color: primaryAccent,
+                            color: primaryText,
                           ),
                         ),
-                      ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppConstants.darkSurfaceSecondary
+                                : AppConstants.pastelTeal,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            dailyLabel,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: primaryAccent,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 6),
                     Row(
                       children: [
                         IconButton(
-                          tooltip: 'Decrease quota',
-                          onPressed: selectedQuota > 3
-                              ? () => setState(() => selectedQuota--)
+                          tooltip: 'Decrease daily quota',
+                          onPressed: selectedDailyQuota > 1
+                              ? () => setState(() => selectedDailyQuota--)
                               : null,
                           icon: const Icon(Icons.remove_circle_outline_rounded),
                         ),
                         Expanded(
                           child: Slider(
-                            value: selectedQuota.toDouble(),
-                            min: 3,
+                            value: selectedDailyQuota.toDouble(),
+                            min: 1,
                             max: 15,
-                            divisions: 12,
-                            label: '$selectedQuota',
+                            divisions: 14,
+                            label: '$selectedDailyQuota',
                             onChanged: (value) {
-                              setState(() => selectedQuota = value.round());
+                              setState(
+                                () => selectedDailyQuota = value.round(),
+                              );
                             },
                           ),
                         ),
                         IconButton(
-                          tooltip: 'Increase quota',
-                          onPressed: selectedQuota < 15
-                              ? () => setState(() => selectedQuota++)
+                          tooltip: 'Increase daily quota',
+                          onPressed: selectedDailyQuota < 15
+                              ? () => setState(() => selectedDailyQuota++)
+                              : null,
+                          icon: const Icon(Icons.add_circle_outline_rounded),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // Weekly Reduction Amount selector (1-5, default 1)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Weekly Reduction',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: primaryText,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppConstants.darkSurfaceSecondary
+                                : AppConstants.pastelTeal,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            reductionLabel,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: primaryAccent,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Decrease weekly reduction',
+                          onPressed: selectedWeeklyDecrement > 1
+                              ? () => setState(() => selectedWeeklyDecrement--)
+                              : null,
+                          icon: const Icon(Icons.remove_circle_outline_rounded),
+                        ),
+                        Expanded(
+                          child: Slider(
+                            value: selectedWeeklyDecrement.toDouble(),
+                            min: 1,
+                            max: 5,
+                            divisions: 4,
+                            label: '-$selectedWeeklyDecrement',
+                            onChanged: (value) {
+                              setState(
+                                () => selectedWeeklyDecrement = value.round(),
+                              );
+                            },
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Increase weekly reduction',
+                          onPressed: selectedWeeklyDecrement < 5
+                              ? () => setState(() => selectedWeeklyDecrement++)
                               : null,
                           icon: const Icon(Icons.add_circle_outline_rounded),
                         ),
@@ -176,13 +323,16 @@ class HealingModeCard extends StatelessWidget {
                 FilledButton(
                   onPressed: () {
                     Navigator.of(dialogContext).pop();
-                    healingProvider.enableHealingMode(selectedQuota);
+                    healingProvider.enableHealingMode(
+                      initialDailyQuota: selectedDailyQuota,
+                      weeklyDecrement: selectedWeeklyDecrement,
+                    );
                     ScaffoldMessenger.of(context)
                       ..hideCurrentSnackBar()
                       ..showSnackBar(
                         SnackBar(
                           content: Text(
-                            'Healing Mode started with $selectedQuota photos for Week 1.',
+                            'Healing Mode started: $selectedDailyQuota/day (-$selectedWeeklyDecrement/week).',
                           ),
                           duration: const Duration(seconds: 2),
                         ),
@@ -198,7 +348,8 @@ class HealingModeCard extends StatelessWidget {
     );
   }
 
-  void _showResetQuotaDialog(BuildContext context) {
+  /// Step 1 of Reset Today's Quota flow.
+  void _showResetQuotaStepOneDialog(BuildContext context) {
     showSosOverlayDialog<void>(
       context: context,
       onSosPressed: onOpenCalmingCenter,
@@ -213,11 +364,11 @@ class HealingModeCard extends StatelessWidget {
             children: [
               Icon(Icons.refresh_rounded, color: accent, size: 24),
               const SizedBox(width: 8),
-              const Expanded(child: Text('Reset Weekly Quota?')),
+              const Expanded(child: Text("Reset Today's Quota?")),
             ],
           ),
           content: Text(
-            'This will reset your photo count for Week ${healingProvider.weekNumber} back to ${healingProvider.currentQuota}. If anxiety feels high right now, consider taking a calm breath in the Calming Center first.',
+            "This will reset today's photo counter back to ${healingProvider.currentDailyQuota}. If anxiety feels high right now, consider taking a calm breath in the Calming Center first.",
             style: theme.textTheme.bodyMedium?.copyWith(height: 1.4),
           ),
           actions: [
@@ -228,15 +379,7 @@ class HealingModeCard extends StatelessWidget {
             FilledButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
-                healingProvider.resetCurrentQuota();
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    const SnackBar(
-                      content: Text('Weekly photo quota has been reset.'),
-                      duration: Duration(seconds: 2),
-                    ),
-                  );
+                _showResetQuotaStepTwoDialog(context);
               },
               child: const Text('Reset'),
             ),
@@ -246,7 +389,57 @@ class HealingModeCard extends StatelessWidget {
     );
   }
 
-  void _showPauseDialog(BuildContext context) {
+  /// Step 2 (Final Confirmation) of Reset Today's Quota flow.
+  void _showResetQuotaStepTwoDialog(BuildContext context) {
+    showSosOverlayDialog<void>(
+      context: context,
+      onSosPressed: onOpenCalmingCenter,
+      dialogBuilder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final isDark = theme.brightness == Brightness.dark;
+        final accent =
+            isDark ? AppConstants.accentMint : AppConstants.primaryTeal;
+
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.help_outline_rounded, color: accent, size: 24),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('Are You Sure?')),
+            ],
+          ),
+          content: Text(
+            "Resetting will clear today's photo count and restore all ${healingProvider.currentDailyQuota} photos for today. Are you sure you want to proceed?",
+            style: theme.textTheme.bodyMedium?.copyWith(height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                healingProvider.resetTodayQuota();
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    const SnackBar(
+                      content: Text("Today's photo quota has been reset."),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+              },
+              child: const Text('Yes, Reset'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Step 1 of Pause / Turn Off Healing Mode flow.
+  void _showPauseStepOneDialog(BuildContext context) {
     showSosOverlayDialog<void>(
       context: context,
       onSosPressed: onOpenCalmingCenter,
@@ -272,21 +465,72 @@ class HealingModeCard extends StatelessWidget {
             TextButton(
               onPressed: () {
                 Navigator.of(dialogContext).pop();
-                healingProvider.disableHealingMode();
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    const SnackBar(
-                      content: Text('Healing Mode paused. You can restart anytime.'),
-                      duration: Duration(seconds: 2),
-                    ),
-                  );
+                _showPauseStepTwoDialog(context);
               },
               child: const Text('Turn Off Anyway'),
             ),
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('Keep Active'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Step 2 (Final Confirmation) of Pause / Turn Off Healing Mode flow.
+  void _showPauseStepTwoDialog(BuildContext context) {
+    showSosOverlayDialog<void>(
+      context: context,
+      onSosPressed: onOpenCalmingCenter,
+      dialogBuilder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final isDark = theme.brightness == Brightness.dark;
+        final warningAccent = isDark
+            ? AppConstants.sosDarkBackground
+            : AppConstants.sosLightBackground;
+        final warningForeground = isDark
+            ? AppConstants.sosDarkForeground
+            : AppConstants.sosLightForeground;
+
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: warningAccent, size: 24),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('Are You Sure?')),
+            ],
+          ),
+          content: Text(
+            'Turning off Healing Mode will reset your current progress and week streak. You can always start fresh later if you choose to pause now.',
+            style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: warningAccent,
+                foregroundColor: warningForeground,
+              ),
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                healingProvider.disableHealingMode();
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Healing Mode turned off. You can restart anytime.',
+                      ),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+              },
+              child: const Text('Yes, Turn Off'),
             ),
           ],
         );
@@ -341,7 +585,7 @@ class HealingModeCard extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
           onTap: isActive
-              ? () => _showPauseDialog(context)
+              ? () => _showPauseStepOneDialog(context)
               : () => _showSetupDialog(context),
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -481,7 +725,7 @@ class HealingModeCard extends StatelessWidget {
                 foregroundColor:
                     isDark ? AppConstants.accentMint : AppConstants.primaryTeal,
               ),
-              onPressed: () => _showResetQuotaDialog(context),
+              onPressed: () => _showResetQuotaStepOneDialog(context),
               icon: const Icon(Icons.refresh_rounded, size: 16),
               label: const Text(
                 'Reset Quota',
@@ -491,12 +735,36 @@ class HealingModeCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        Text(
-          'Week ${healingProvider.weekNumber} • ${healingProvider.remainingPhotos} / ${healingProvider.currentQuota} photos left',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: primaryTextColor,
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                'Week ${healingProvider.weekNumber} • ${healingProvider.remainingPhotosToday} / ${healingProvider.currentDailyQuota} photos left today',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: primaryTextColor,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? AppConstants.darkSurfaceSecondary
+                    : AppConstants.lightSurfaceSecondary,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '-${healingProvider.weeklyDecrement}/week',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: secondaryTextColor,
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 10),
         ClipRRect(
