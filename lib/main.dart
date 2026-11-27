@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'constants/app_constants.dart';
 import 'providers/checklist_provider.dart';
+import 'providers/healing_provider.dart';
 import 'providers/theme_provider.dart';
 import 'screens/home_screen.dart';
 
@@ -19,16 +20,19 @@ Future<void> main() async {
 
   final themeProvider = ThemeProvider();
   final checklistProvider = ChecklistProvider();
+  final healingProvider = HealingProvider();
 
   await Future.wait([
     themeProvider.initialize(),
     checklistProvider.initialize(),
+    healingProvider.initialize(),
   ]);
 
   runApp(
     MindSafeApp(
       themeProvider: themeProvider,
       checklistProvider: checklistProvider,
+      healingProvider: healingProvider,
     ),
   );
 }
@@ -38,11 +42,13 @@ Future<void> main() async {
 class MindSafeApp extends StatelessWidget {
   final ThemeProvider? themeProvider;
   final ChecklistProvider? checklistProvider;
+  final HealingProvider? healingProvider;
 
   const MindSafeApp({
     super.key,
     this.themeProvider,
     this.checklistProvider,
+    this.healingProvider,
   });
 
   @override
@@ -62,6 +68,14 @@ class MindSafeApp extends StatelessWidget {
         else
           ChangeNotifierProvider<ChecklistProvider>(
             create: (_) => ChecklistProvider()..initialize(),
+          ),
+        if (healingProvider != null)
+          ChangeNotifierProvider<HealingProvider>.value(
+            value: healingProvider!,
+          )
+        else
+          ChangeNotifierProvider<HealingProvider>(
+            create: (_) => HealingProvider()..initialize(),
           ),
       ],
       child: Consumer<ThemeProvider>(

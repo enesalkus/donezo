@@ -3,11 +3,13 @@ import 'package:provider/provider.dart';
 import '../constants/app_constants.dart';
 import '../models/check_item.dart';
 import '../providers/checklist_provider.dart';
+import '../providers/healing_provider.dart';
 import '../providers/theme_provider.dart';
 import '../widgets/add_task_dialog.dart';
 import '../widgets/check_item_tile.dart';
 import '../widgets/checklist_progress_card.dart';
 import '../widgets/empty_checklist_view.dart';
+import '../widgets/healing_mode_card.dart';
 import '../widgets/sos_button.dart';
 import 'calming_center_screen.dart';
 
@@ -83,21 +85,72 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
+  void _showQuotaReachedDialog(BuildContext context) {
+    showSosOverlayDialog<void>(
+      context: context,
+      onSosPressed: () => _handleSosPressed(context),
+      dialogBuilder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final isDark = theme.brightness == Brightness.dark;
+        final accent =
+            isDark ? AppConstants.accentMint : AppConstants.primaryTeal;
+
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.spa_rounded, color: accent, size: 24),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('Weekly Photo Quota Reached')),
+            ],
+          ),
+          content: Text(
+            "You've reached your photo quota for this week. Trust your memory—you've got this.",
+            style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                _handleSosPressed(context);
+              },
+              child: const Text('Open Calming Center'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Got It'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Future<void> _handleCapturePhoto(
     BuildContext context,
     ChecklistProvider checklistProvider,
+    HealingProvider healingProvider,
     CheckItem item,
   ) async {
+    healingProvider.evaluateWeeklyRollover();
+
+    if (!healingProvider.canTakePhoto) {
+      _showQuotaReachedDialog(context);
+      return;
+    }
+
     final attached = await checklistProvider.captureAndAttachPhoto(item.id);
-    if (attached && context.mounted) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('Photo evidence saved for "${item.title}".'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+    if (attached) {
+      healingProvider.recordPhotoTaken();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Photo evidence saved for "${item.title}".'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+      }
     }
   }
 
@@ -105,6 +158,7 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final themeProvider = Provider.of<ThemeProvider>(context);
     final checklistProvider = Provider.of<ChecklistProvider>(context);
+    final healingProvider = Provider.of<HealingProvider>(context);
 
     final isDark = themeProvider.isDarkMode;
     final isVacation = checklistProvider.isVacationMode;
@@ -215,6 +269,13 @@ class HomeScreen extends StatelessWidget {
                           progress: checklistProvider.progress,
                           isVacationMode: isVacation,
                         ),
+                        const SizedBox(height: 12),
+
+                        // Healing Mode Weekly Quota Card
+                        HealingModeCard(
+                          healingProvider: healingProvider,
+                          onOpenCalmingCenter: () => _handleSosPressed(context),
+                        ),
                         const SizedBox(height: 16),
 
                         // Section Header
@@ -258,6 +319,7 @@ class HomeScreen extends StatelessWidget {
                             onCapturePhoto: () => _handleCapturePhoto(
                               context,
                               checklistProvider,
+                              healingProvider,
                               item,
                             ),
                             onRemovePhoto: () =>
