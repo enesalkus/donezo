@@ -8,6 +8,35 @@ import 'providers/checklist_provider.dart';
 import 'providers/healing_provider.dart';
 import 'providers/theme_provider.dart';
 import 'screens/home_screen.dart';
+import 'screens/onboarding_screen.dart';
+import 'services/preferences_service.dart';
+
+/// Builds and initializes the root [MindSafeApp] with persisted state and
+/// first-launch onboarding routing.
+Future<MindSafeApp> createMindSafeApp({
+  PreferencesService? preferencesService,
+}) async {
+  final prefs = preferencesService ?? PreferencesService.instance;
+  final themeProvider = ThemeProvider(preferencesService: prefs);
+  final checklistProvider = ChecklistProvider(preferencesService: prefs);
+  final healingProvider = HealingProvider(preferencesService: prefs);
+
+  final results = await Future.wait<Object?>([
+    themeProvider.initialize(),
+    checklistProvider.initialize(),
+    healingProvider.initialize(),
+    prefs.hasCompletedOnboarding,
+  ]);
+
+  final hasCompletedOnboarding = results[3] as bool;
+
+  return MindSafeApp(
+    themeProvider: themeProvider,
+    checklistProvider: checklistProvider,
+    healingProvider: healingProvider,
+    showOnboarding: !hasCompletedOnboarding,
+  );
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,23 +47,7 @@ Future<void> main() async {
     databaseFactory = databaseFactoryFfi;
   }
 
-  final themeProvider = ThemeProvider();
-  final checklistProvider = ChecklistProvider();
-  final healingProvider = HealingProvider();
-
-  await Future.wait([
-    themeProvider.initialize(),
-    checklistProvider.initialize(),
-    healingProvider.initialize(),
-  ]);
-
-  runApp(
-    MindSafeApp(
-      themeProvider: themeProvider,
-      checklistProvider: checklistProvider,
-      healingProvider: healingProvider,
-    ),
-  );
+  runApp(await createMindSafeApp());
 }
 
 /// Root widget of the application.
@@ -43,12 +56,14 @@ class MindSafeApp extends StatelessWidget {
   final ThemeProvider? themeProvider;
   final ChecklistProvider? checklistProvider;
   final HealingProvider? healingProvider;
+  final bool showOnboarding;
 
   const MindSafeApp({
     super.key,
     this.themeProvider,
     this.checklistProvider,
     this.healingProvider,
+    this.showOnboarding = false,
   });
 
   @override
@@ -86,7 +101,9 @@ class MindSafeApp extends StatelessWidget {
             theme: themeProvider.lightTheme,
             darkTheme: themeProvider.darkTheme,
             themeMode: themeProvider.themeMode,
-            home: const HomeScreen(),
+            home: showOnboarding
+                ? const OnboardingScreen()
+                : const HomeScreen(),
           );
         },
       ),

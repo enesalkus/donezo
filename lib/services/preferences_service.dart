@@ -13,6 +13,7 @@ class PreferencesService {
   static const String _keyIsDarkMode = 'is_dark_mode';
   static const String _keyIsVacationMode = 'is_vacation_mode';
   static const String _keyIsFirstLaunch = 'is_first_launch';
+  static const String _keyHasCompletedOnboarding = 'has_completed_onboarding';
   static const String _keyIsHealingModeEnabled = 'is_healing_mode_enabled';
   static const String _keyHealingInitialDailyQuota =
       'healing_initial_daily_quota';
@@ -58,6 +59,19 @@ class PreferencesService {
   Future<void> setIsFirstLaunch(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyIsFirstLaunch, value);
+  }
+
+  /// Returns `true` if the user has already completed or skipped onboarding
+  /// (defaults to `false`).
+  Future<bool> get hasCompletedOnboarding async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyHasCompletedOnboarding) ?? false;
+  }
+
+  /// Persists whether the user has completed the first-launch onboarding flow.
+  Future<void> setHasCompletedOnboarding(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyHasCompletedOnboarding, value);
   }
 
   // ---------------------------------------------------------------------------
