@@ -12,6 +12,7 @@ import '../widgets/empty_checklist_view.dart';
 import '../widgets/healing_mode_card.dart';
 import '../widgets/sos_button.dart';
 import 'calming_center_screen.dart';
+import 'insights_screen.dart';
 import 'worry_journal_screen.dart';
 
 /// Main screen of the Anxiety app.
@@ -190,6 +191,19 @@ class HomeScreen extends StatelessWidget {
           ],
         ),
         actions: [
+          // Progress & Insights Button
+          IconButton(
+            tooltip: 'Progress & Insights',
+            icon: const Icon(Icons.insights_outlined),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const InsightsScreen(),
+                ),
+              );
+            },
+          ),
+
           // CBT Worry Journal Button
           IconButton(
             tooltip: 'Worry Journal',
