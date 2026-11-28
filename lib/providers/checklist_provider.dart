@@ -111,11 +111,11 @@ class ChecklistProvider with ChangeNotifier {
 
   /// Loads saved mode preference and tasks from SQLite on startup.
   /// Seeds default tasks strictly on first launch so user deletions persist.
-  Future<void> initialize() {
-    return _initFuture ??= _loadFromStorage();
+  Future<void> initialize({DateTime? now}) {
+    return _initFuture ??= _loadFromStorage(now: now);
   }
 
-  Future<void> _loadFromStorage() async {
+  Future<void> _loadFromStorage({DateTime? now}) async {
     _isVacationMode = await _preferencesService.getIsVacationMode();
     final isFirstLaunch = await _preferencesService.getIsFirstLaunch();
 
@@ -128,8 +128,39 @@ class ChecklistProvider with ChangeNotifier {
     _items
       ..clear()
       ..addAll(storedItems);
+
+    await cleanupExpiredPhotos(now: now);
+
     _isInitialized = true;
     notifyListeners();
+  }
+
+  /// Removes photo evidence files older than the 48-hour retention window and
+  /// clears `photoPath` in memory and SQLite for any expired or missing photos.
+  Future<void> cleanupExpiredPhotos({DateTime? now}) async {
+    final deletedPaths = await _photoService.deleteExpiredPhotos(now: now);
+    bool changed = false;
+
+    for (int i = 0; i < _items.length; i++) {
+      final item = _items[i];
+      final photoPath = item.photoPath;
+      if (photoPath == null) continue;
+
+      final shouldClear = deletedPaths.contains(photoPath) ||
+          await _photoService.isPhotoExpired(photoPath, now: now);
+
+      if (shouldClear) {
+        await _photoService.deletePhotoFile(photoPath);
+        final updatedItem = item.copyWith(clearPhotoPath: true);
+        _items[i] = updatedItem;
+        await _databaseHelper.updateItem(updatedItem);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      notifyListeners();
+    }
   }
 
   /// Serializes persistence operations so rapid user edits stay ordered in SQLite.

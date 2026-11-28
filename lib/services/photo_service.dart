@@ -32,6 +32,9 @@ class PhotoService {
 
   static const String _evidenceDirectoryName = 'evidence_photos';
 
+  /// Automatic retention window for local photo evidence files (48 hours).
+  static const Duration photoRetentionDuration = Duration(hours: 48);
+
   final ImagePicker _imagePicker;
   final Future<Directory> Function() _documentsDirectoryProvider;
 
@@ -93,5 +96,86 @@ class PhotoService {
     } on FileSystemException {
       // Ignore filesystem errors if the file was already removed externally.
     }
+  }
+
+  /// Resolves the `evidence_photos/` directory (or returns [directoryOverride]
+  /// when provided for unit tests). Returns `null` if unavailable on the platform.
+  Future<Directory?> _resolveEvidenceDirectory({
+    Directory? directoryOverride,
+  }) async {
+    if (directoryOverride != null) {
+      return directoryOverride;
+    }
+    try {
+      final docsDir = await _documentsDirectoryProvider();
+      return Directory(p.join(docsDir.path, _evidenceDirectoryName));
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    } on UnsupportedError {
+      return null;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  /// Returns `true` if the photo file at [path] does not exist or its last
+  /// modified age is greater than or equal to [maxAge].
+  Future<bool> isPhotoExpired(
+    String path, {
+    DateTime? now,
+    Duration maxAge = photoRetentionDuration,
+  }) async {
+    if (path.trim().isEmpty) return true;
+    try {
+      final file = File(path);
+      if (!file.existsSync()) {
+        return true;
+      }
+      final effectiveNow = now ?? DateTime.now();
+      final lastModified = file.lastModifiedSync();
+      return effectiveNow.difference(lastModified) >= maxAge;
+    } on FileSystemException {
+      return true;
+    }
+  }
+
+  /// Scans `evidence_photos/` (or [directoryOverride]) and safely deletes all
+  /// photo files whose age is `>= maxAge`. Returns the set of deleted paths.
+  Future<Set<String>> deleteExpiredPhotos({
+    DateTime? now,
+    Duration maxAge = photoRetentionDuration,
+    Directory? directoryOverride,
+  }) async {
+    final deletedPaths = <String>{};
+    final evidenceDir = await _resolveEvidenceDirectory(
+      directoryOverride: directoryOverride,
+    );
+    if (evidenceDir == null || !evidenceDir.existsSync()) {
+      return deletedPaths;
+    }
+
+    final effectiveNow = now ?? DateTime.now();
+
+    try {
+      final entities = evidenceDir.listSync(followLinks: false);
+      for (final entity in entities) {
+        if (entity is! File) continue;
+        try {
+          final lastModified = entity.lastModifiedSync();
+          if (effectiveNow.difference(lastModified) >= maxAge) {
+            entity.deleteSync();
+            deletedPaths.add(entity.path);
+          }
+        } on FileSystemException {
+          // Ignore individual locked or already-removed files safely.
+        }
+      }
+    } on FileSystemException {
+      // Ignore directory read errors gracefully.
+    }
+
+    return deletedPaths;
   }
 }
