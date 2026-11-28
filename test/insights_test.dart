@@ -158,6 +158,9 @@ void main() {
     expect(find.text('5 → 3 photos/day'), findsOneWidget);
     expect(find.text('40% reduction'), findsOneWidget);
     expect(find.text('1 / 3 used today'), findsOneWidget);
+    expect(find.text('Trust Streak'), findsOneWidget);
+    expect(find.text('14 days without quota reset'), findsOneWidget);
+    expect(find.text('Best: 14 days'), findsOneWidget);
 
     // Scroll down to ensure Journal Analytics Card and chart are visible.
     await tester.scrollUntilVisible(
@@ -176,5 +179,35 @@ void main() {
     expect(find.text('11/12'), findsOneWidget);
     expect(find.text('11/13'), findsOneWidget);
     expect(find.text('11/14'), findsOneWidget);
+  });
+
+  testWidgets(
+      'preserves and displays subtle best streak badge when Healing Mode is inactive',
+      (WidgetTester tester) async {
+    final startDate = DateTime(2026, 11, 1, 9, 0);
+    final healingProvider = HealingProvider();
+    await healingProvider.initialize(now: startDate);
+    healingProvider.enableHealingMode(
+      initialDailyQuota: 5,
+      weeklyDecrement: 1,
+      now: startDate,
+    );
+    healingProvider.evaluateRollovers(
+      now: startDate.add(const Duration(days: 5)),
+    );
+    healingProvider.disableHealingMode();
+    await healingProvider.pendingWrites;
+
+    await tester.pumpWidget(
+      await buildApp(healingProvider: healingProvider),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Progress & Insights'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Healing Mode is currently inactive.'),
+        findsOneWidget);
+    expect(find.text('Best streak: 5 days'), findsOneWidget);
   });
 }

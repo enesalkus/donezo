@@ -249,6 +249,8 @@ class _HealingProgressCard extends StatelessWidget {
     return (((initial - current) / initial) * 100).clamp(0, 100).round();
   }
 
+  String _formatDays(int days) => days == 1 ? '1 day' : '$days days';
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -266,6 +268,8 @@ class _HealingProgressCard extends StatelessWidget {
         : AppConstants.lightTextSecondary;
 
     final reductionPercent = _calculateReductionPercent();
+    final streakDays = healingProvider.healingStreakDays;
+    final bestStreakDays = healingProvider.bestHealingStreakDays;
 
     return _InsightCardShell(
       highlightSurface: isActive,
@@ -321,15 +325,48 @@ class _HealingProgressCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          if (!isActive)
+          if (!isActive) ...[
             Text(
               'Healing Mode is currently inactive. Enable Healing Mode on the Home screen whenever you are ready to track gradual daily photo quota reductions.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 height: 1.45,
                 color: secondaryText,
               ),
-            )
-          else ...[
+            ),
+            if (bestStreakDays > 0) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppConstants.darkSurfaceSecondary
+                      : AppConstants.pastelTeal.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.spa_outlined,
+                      size: 16,
+                      color: primaryAccent,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Best streak: ${_formatDays(bestStreakDays)}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: primaryAccent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ] else ...[
             Row(
               children: [
                 Expanded(
@@ -355,6 +392,76 @@ class _HealingProgressCard extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+            // Non-Punitive Trust Streak Banner
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? AppConstants.darkSurfaceSecondary
+                    : AppConstants.lightSurfaceSecondary,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: isDark ? 0.18 : 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.local_fire_department_rounded,
+                      size: 18,
+                      color: statusColor,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Trust Streak',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: secondaryText,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${_formatDays(streakDays)} without quota reset',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: primaryText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: isDark ? 0.18 : 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Best: ${_formatDays(bestStreakDays)}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: statusColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ],

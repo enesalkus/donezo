@@ -165,6 +165,79 @@ void main() {
     });
   });
 
+  group('HealingProvider Non-Punitive Trust Streak', () {
+    test(
+        'increments across skipped days and resets current streak on quota reset or disable while preserving best streak',
+        () async {
+      final day1 = DateTime(2026, 11, 1, 9, 0);
+      final provider = HealingProvider();
+      await provider.initialize(now: day1);
+
+      // Enabling Healing Mode starts streak at 0.
+      provider.enableHealingMode(
+        initialDailyQuota: 5,
+        weeklyDecrement: 1,
+        now: day1,
+      );
+      await provider.pendingWrites;
+      expect(provider.healingStreakDays, 0);
+      expect(provider.bestHealingStreakDays, 0);
+
+      // Advance 1 calendar day -> streak becomes 1, best becomes 1.
+      final day2 = DateTime(2026, 11, 2, 10, 0);
+      expect(provider.evaluateRollovers(now: day2), isTrue);
+      await provider.pendingWrites;
+      expect(provider.healingStreakDays, 1);
+      expect(provider.bestHealingStreakDays, 1);
+
+      // Skip 3 calendar days without opening app -> non-punitive: increments by 3 (1 -> 4).
+      final day5 = DateTime(2026, 11, 5, 18, 0);
+      expect(provider.evaluateRollovers(now: day5), isTrue);
+      await provider.pendingWrites;
+      expect(provider.healingStreakDays, 4);
+      expect(provider.bestHealingStreakDays, 4);
+
+      // Confirm persisted across restart.
+      final restarted = HealingProvider();
+      await restarted.initialize(now: day5);
+      expect(restarted.healingStreakDays, 4);
+      expect(restarted.bestHealingStreakDays, 4);
+
+      // Resetting today's quota resets current streak to 0, preserves best (4).
+      restarted.resetTodayQuota(now: day5);
+      await restarted.pendingWrites;
+      expect(restarted.healingStreakDays, 0);
+      expect(restarted.bestHealingStreakDays, 4);
+
+      // Advance 2 more days -> current streak is 2, best remains 4.
+      final day7 = DateTime(2026, 11, 7, 11, 0);
+      expect(restarted.evaluateRollovers(now: day7), isTrue);
+      await restarted.pendingWrites;
+      expect(restarted.healingStreakDays, 2);
+      expect(restarted.bestHealingStreakDays, 4);
+
+      // Disabling Healing Mode resets current streak to 0, preserves best (4).
+      restarted.disableHealingMode();
+      await restarted.pendingWrites;
+      expect(restarted.healingStreakDays, 0);
+      expect(restarted.bestHealingStreakDays, 4);
+
+      // Re-enabling starts current streak at 0 and still preserves best (4).
+      final afterRestart = HealingProvider();
+      await afterRestart.initialize(now: day7);
+      expect(afterRestart.healingStreakDays, 0);
+      expect(afterRestart.bestHealingStreakDays, 4);
+      afterRestart.enableHealingMode(
+        initialDailyQuota: 5,
+        weeklyDecrement: 1,
+        now: day7,
+      );
+      await afterRestart.pendingWrites;
+      expect(afterRestart.healingStreakDays, 0);
+      expect(afterRestart.bestHealingStreakDays, 4);
+    });
+  });
+
   group('HealingModeCard, two-step confirmations & animated SOS overlay', () {
     Future<MindSafeApp> buildApp({
       HealingProvider? healingProvider,

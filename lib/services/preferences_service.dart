@@ -24,6 +24,8 @@ class PreferencesService {
   static const String _keyHealingLastQuotaDate = 'healing_last_quota_date';
   static const String _keyHealingWeekNumber = 'healing_week_number';
   static const String _keyHealingWeekStartDate = 'healing_week_start_date';
+  static const String _keyHealingStreakDays = 'healing_streak_days';
+  static const String _keyBestHealingStreakDays = 'best_healing_streak_days';
 
   /// Returns `true` if Dark Mode was last selected (defaults to `false`).
   Future<bool> getIsDarkMode() async {
@@ -180,5 +182,29 @@ class PreferencesService {
     } else {
       await prefs.setString(_keyHealingWeekStartDate, value);
     }
+  }
+
+  /// Returns consecutive calendar days in Healing Mode without resetting quota.
+  Future<int> getHealingStreakDays() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_keyHealingStreakDays) ?? 0;
+  }
+
+  /// Persists the current non-punitive Healing Mode Trust Streak (in days).
+  Future<void> setHealingStreakDays(int value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_keyHealingStreakDays, value);
+  }
+
+  /// Returns the highest Trust Streak achieved across all Healing Mode sessions.
+  Future<int> getBestHealingStreakDays() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_keyBestHealingStreakDays) ?? 0;
+  }
+
+  /// Persists the all-time best Healing Mode Trust Streak (in days).
+  Future<void> setBestHealingStreakDays(int value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_keyBestHealingStreakDays, value);
   }
 }
