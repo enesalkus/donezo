@@ -15,9 +15,11 @@ class DatabaseHelper {
   factory DatabaseHelper() => instance;
 
   static const String _databaseName = 'donezo_tracker.db';
-  static const int _databaseVersion = 3;
+  static const int _databaseVersion = 4;
   static const String tableCheckItems = 'check_items';
   static const String tableJournalEntries = 'journal_entries';
+  static const String idxJournalCreatedAt = 'idx_journal_created_at';
+  static const String idxChecklistCompleted = 'idx_checklist_completed';
 
   Database? _database;
   Future<Database>? _openingFuture;
@@ -59,6 +61,7 @@ class DatabaseHelper {
       )
     ''');
     await _createJournalEntriesTable(db);
+    await _createPerformanceIndexes(db);
   }
 
   /// Safely migrates existing databases without losing user data.
@@ -68,6 +71,20 @@ class DatabaseHelper {
     } else if (oldVersion < 3) {
       await _migrateJournalEntriesV2ToV3(db);
     }
+    if (oldVersion < 4) {
+      await _createPerformanceIndexes(db);
+    }
+  }
+
+  Future<void> _createPerformanceIndexes(Database db) async {
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS $idxJournalCreatedAt
+      ON $tableJournalEntries (createdAt DESC)
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS $idxChecklistCompleted
+      ON $tableCheckItems (isCompleted)
+    ''');
   }
 
   Future<void> _createJournalEntriesTable(Database db) async {
@@ -132,20 +149,22 @@ class DatabaseHelper {
     );
   }
 
-  /// Inserts multiple [CheckItem] records atomically using a batch.
+  /// Inserts multiple [CheckItem] records atomically inside a transaction batch.
   /// Used for seeding initial default tasks on first launch.
   Future<void> insertItems(List<CheckItem> items) async {
     if (items.isEmpty) return;
     final db = await database;
-    final batch = db.batch();
-    for (final item in items) {
-      batch.insert(
-        tableCheckItems,
-        item.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    }
-    await batch.commit(noResult: true);
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final item in items) {
+        batch.insert(
+          tableCheckItems,
+          item.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   /// Updates an existing [CheckItem] by its [CheckItem.id].
@@ -159,6 +178,25 @@ class DatabaseHelper {
     );
   }
 
+  /// Atomically clears `photoPath` to `NULL` for all checklist items matching
+  /// [itemIds] in a single SQLite transaction batch.
+  Future<void> clearPhotoPaths(List<String> itemIds) async {
+    if (itemIds.isEmpty) return;
+    final db = await database;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final id in itemIds) {
+        batch.update(
+          tableCheckItems,
+          const <String, Object?>{'photoPath': null},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
   /// Permanently removes a [CheckItem] matching [id].
   Future<void> deleteItem(String id) async {
     final db = await database;
@@ -170,20 +208,28 @@ class DatabaseHelper {
   }
 
   /// Resets completion state (`isCompleted = 0`, `completedAt = NULL`, `photoPath = NULL`)
-  /// for either a specific routine mode ([isVacationItem]) or all items.
+  /// atomically inside a transaction batch for either a specific routine mode
+  /// ([isVacationItem]) or all items.
   Future<void> resetItems({bool? isVacationItem}) async {
     final db = await database;
-    await db.update(
-      tableCheckItems,
-      <String, Object?>{
-        'isCompleted': 0,
-        'completedAt': null,
-        'photoPath': null,
-      },
-      where: isVacationItem != null ? 'isVacationItem = ?' : null,
-      whereArgs: isVacationItem != null ? [isVacationItem ? 1 : 0] : null,
-    );
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      batch.update(
+        tableCheckItems,
+        const <String, Object?>{
+          'isCompleted': 0,
+          'completedAt': null,
+          'photoPath': null,
+        },
+        where: isVacationItem != null ? 'isVacationItem = ?' : null,
+        whereArgs: isVacationItem != null ? [isVacationItem ? 1 : 0] : null,
+      );
+      await batch.commit(noResult: true);
+    });
   }
+
+  /// Convenience helper resetting all checklist items across both modes atomically.
+  Future<void> resetAllItems() => resetItems();
 
   // ---------------------------------------------------------------------------
   // Worry Journal CRUD Operations
@@ -230,10 +276,14 @@ class DatabaseHelper {
   }
 
   /// Resets the singleton connection for isolated unit and widget tests.
-  /// Defaults to an in-memory SQLite database so tests never touch disk.
+  /// Defaults to an in-memory SQLite database so tests never touch disk,
+  /// or accepts [customPath] for testing on-disk schema upgrades.
   @visibleForTesting
-  Future<void> resetForTesting({bool inMemory = true}) async {
+  Future<void> resetForTesting({
+    bool inMemory = true,
+    String? customPath,
+  }) async {
     await close();
-    _customPath = inMemory ? inMemoryDatabasePath : null;
+    _customPath = customPath ?? (inMemory ? inMemoryDatabasePath : null);
   }
 }

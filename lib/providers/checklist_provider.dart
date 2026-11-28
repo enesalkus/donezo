@@ -141,10 +141,11 @@ class ChecklistProvider with ChangeNotifier {
   }
 
   /// Removes photo evidence files older than the 48-hour retention window and
-  /// clears `photoPath` in memory and SQLite for any expired or missing photos.
+  /// clears `photoPath` in memory and SQLite atomically for any expired or
+  /// missing photos using a single batched database write.
   Future<void> cleanupExpiredPhotos({DateTime? now}) async {
     final deletedPaths = await _photoService.deleteExpiredPhotos(now: now);
-    bool changed = false;
+    final expiredItemIds = <String>[];
 
     for (int i = 0; i < _items.length; i++) {
       final item = _items[i];
@@ -156,14 +157,13 @@ class ChecklistProvider with ChangeNotifier {
 
       if (shouldClear) {
         await _photoService.deletePhotoFile(photoPath);
-        final updatedItem = item.copyWith(clearPhotoPath: true);
-        _items[i] = updatedItem;
-        await _databaseHelper.updateItem(updatedItem);
-        changed = true;
+        _items[i] = item.copyWith(clearPhotoPath: true);
+        expiredItemIds.add(item.id);
       }
     }
 
-    if (changed) {
+    if (expiredItemIds.isNotEmpty) {
+      await _databaseHelper.clearPhotoPaths(expiredItemIds);
       notifyListeners();
     }
   }
