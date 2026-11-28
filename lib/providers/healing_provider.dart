@@ -94,6 +94,12 @@ class HealingProvider with ChangeNotifier {
     return _initFuture ??= _loadFromPreferences(now: now);
   }
 
+  /// Reloads persisted Healing Mode state from [PreferencesService] and re-evaluates rollovers.
+  Future<void> reload({DateTime? now}) {
+    _initFuture = null;
+    return initialize(now: now);
+  }
+
   Future<void> _loadFromPreferences({DateTime? now}) async {
     _isEnabled = await _preferencesService.getIsHealingModeEnabled();
     _initialDailyQuota = await _preferencesService.getHealingInitialDailyQuota();

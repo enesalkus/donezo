@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_constants.dart';
+import '../debug/admin_debug_panel.dart';
 import '../models/check_item.dart';
 import '../providers/checklist_provider.dart';
 import '../providers/healing_provider.dart';
@@ -379,6 +380,7 @@ class HomeScreen extends StatelessWidget {
                     alignment: Alignment.center,
                     child: SosButton(
                       onPressed: () => _handleSosPressed(context),
+                      onLongPress: () => AdminDebugPanel.show(context),
                     ),
                   ),
                   Align(

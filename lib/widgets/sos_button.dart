@@ -6,12 +6,14 @@ import '../constants/app_constants.dart';
 /// MindSafe Light and Dark themes without feeling harsh or anxiety-inducing.
 class SosButton extends StatelessWidget {
   final VoidCallback onPressed;
+  final VoidCallback? onLongPress;
   final String label;
   final String tooltip;
 
   const SosButton({
     super.key,
     required this.onPressed,
+    this.onLongPress,
     this.label = 'SOS',
     this.tooltip = 'SOS Calming Support',
   });
@@ -63,6 +65,7 @@ class SosButton extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onPressed,
+              onLongPress: onLongPress,
               splashColor: foregroundColor.withValues(alpha: 0.16),
               highlightColor: foregroundColor.withValues(alpha: 0.08),
               child: ConstrainedBox(
