@@ -1,11 +1,10 @@
 /// Model representing a single CBT Worry Journal reflection entry.
-/// Captures the anxiety trigger, automatic anxious thought, realistic reframe,
-/// and subjective anxiety ratings (1-10) before and after reframing.
+/// Captures the anxiety trigger, automatic anxious thought, and subjective
+/// anxiety ratings (1-10) before and after putting the worry into words.
 class JournalEntry {
   final String id;
   final String trigger;
   final String worry;
-  final String reframe;
   final int anxietyBefore;
   final int anxietyAfter;
   final DateTime createdAt;
@@ -14,7 +13,6 @@ class JournalEntry {
     required this.id,
     required this.trigger,
     required this.worry,
-    required this.reframe,
     required this.anxietyBefore,
     required this.anxietyAfter,
     required this.createdAt,
@@ -25,7 +23,6 @@ class JournalEntry {
     String? id,
     String? trigger,
     String? worry,
-    String? reframe,
     int? anxietyBefore,
     int? anxietyAfter,
     DateTime? createdAt,
@@ -34,7 +31,6 @@ class JournalEntry {
       id: id ?? this.id,
       trigger: trigger ?? this.trigger,
       worry: worry ?? this.worry,
-      reframe: reframe ?? this.reframe,
       anxietyBefore: anxietyBefore ?? this.anxietyBefore,
       anxietyAfter: anxietyAfter ?? this.anxietyAfter,
       createdAt: createdAt ?? this.createdAt,
@@ -47,7 +43,6 @@ class JournalEntry {
       'id': id,
       'trigger': trigger,
       'worry': worry,
-      'reframe': reframe,
       'anxietyBefore': anxietyBefore,
       'anxietyAfter': anxietyAfter,
       'createdAt': createdAt.toIso8601String(),
@@ -60,7 +55,6 @@ class JournalEntry {
       id: map['id'] as String,
       trigger: map['trigger'] as String,
       worry: map['worry'] as String,
-      reframe: map['reframe'] as String,
       anxietyBefore: map['anxietyBefore'] as int,
       anxietyAfter: map['anxietyAfter'] as int,
       createdAt: DateTime.parse(map['createdAt'] as String),
@@ -75,7 +69,6 @@ class JournalEntry {
           id == other.id &&
           trigger == other.trigger &&
           worry == other.worry &&
-          reframe == other.reframe &&
           anxietyBefore == other.anxietyBefore &&
           anxietyAfter == other.anxietyAfter &&
           createdAt == other.createdAt;
@@ -85,7 +78,6 @@ class JournalEntry {
       id.hashCode ^
       trigger.hashCode ^
       worry.hashCode ^
-      reframe.hashCode ^
       anxietyBefore.hashCode ^
       anxietyAfter.hashCode ^
       createdAt.hashCode;

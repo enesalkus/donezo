@@ -15,7 +15,7 @@ class DatabaseHelper {
   factory DatabaseHelper() => instance;
 
   static const String _databaseName = 'donezo_tracker.db';
-  static const int _databaseVersion = 2;
+  static const int _databaseVersion = 3;
   static const String tableCheckItems = 'check_items';
   static const String tableJournalEntries = 'journal_entries';
 
@@ -65,6 +65,8 @@ class DatabaseHelper {
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await _createJournalEntriesTable(db);
+    } else if (oldVersion < 3) {
+      await _migrateJournalEntriesV2ToV3(db);
     }
   }
 
@@ -74,12 +76,39 @@ class DatabaseHelper {
         id TEXT PRIMARY KEY,
         "trigger" TEXT NOT NULL,
         worry TEXT NOT NULL,
-        reframe TEXT NOT NULL,
         anxietyBefore INTEGER NOT NULL,
         anxietyAfter INTEGER NOT NULL,
         createdAt TEXT NOT NULL
       )
     ''');
+  }
+
+  /// Migrates v2 `journal_entries` (which had a NOT NULL `reframe` column)
+  /// to the simplified v3 schema while preserving all existing entries.
+  Future<void> _migrateJournalEntriesV2ToV3(Database db) async {
+    await db.transaction((txn) async {
+      await txn.execute(
+        'ALTER TABLE $tableJournalEntries RENAME TO ${tableJournalEntries}_v2_backup',
+      );
+      await txn.execute('''
+        CREATE TABLE $tableJournalEntries (
+          id TEXT PRIMARY KEY,
+          "trigger" TEXT NOT NULL,
+          worry TEXT NOT NULL,
+          anxietyBefore INTEGER NOT NULL,
+          anxietyAfter INTEGER NOT NULL,
+          createdAt TEXT NOT NULL
+        )
+      ''');
+      await txn.execute('''
+        INSERT INTO $tableJournalEntries (
+          id, "trigger", worry, anxietyBefore, anxietyAfter, createdAt
+        )
+        SELECT id, "trigger", worry, anxietyBefore, anxietyAfter, createdAt
+        FROM ${tableJournalEntries}_v2_backup
+      ''');
+      await txn.execute('DROP TABLE ${tableJournalEntries}_v2_backup');
+    });
   }
 
   // ---------------------------------------------------------------------------

@@ -33,13 +33,15 @@ void main() {
         id: 'journal_1',
         trigger: 'Left home quickly for work',
         worry: 'I might have left the stove burner on.',
-        reframe: 'I verified the stove was off and checked it on my list.',
         anxietyBefore: 8,
         anxietyAfter: 3,
         createdAt: createdAt,
       );
 
-      final restored = JournalEntry.fromMap(original.toMap());
+      final map = original.toMap();
+      expect(map.containsKey('reframe'), isFalse);
+
+      final restored = JournalEntry.fromMap(map);
       expect(restored, original);
 
       final updated = original.copyWith(anxietyAfter: 2);
@@ -58,7 +60,6 @@ void main() {
       provider.addEntry(
         trigger: 'Walking down the stairs',
         worry: 'What if the front door did not latch?',
-        reframe: 'I turned the handle and felt the deadbolt click shut.',
         anxietyBefore: 8,
         anxietyAfter: 4,
       );
@@ -87,7 +88,7 @@ void main() {
     });
   });
 
-  group('WorryJournalScreen UI & compassionate zero-pressure flow', () {
+  group('WorryJournalScreen UI & simplified 4-step reflection flow', () {
     Future<MindSafeApp> buildApp() async {
       final themeProvider = ThemeProvider();
       final checklistProvider = ChecklistProvider();
@@ -110,7 +111,7 @@ void main() {
     }
 
     testWidgets(
-        'displays zero-pressure banner, supports Release Without Saving, and saves entry with anxiety shift badge',
+        'displays zero-pressure banner, exact 4-step field order without Reframe, Release Without Saving, and Save Entry',
         (WidgetTester tester) async {
       await tester.pumpWidget(await buildApp());
       await tester.pumpAndSettle();
@@ -125,13 +126,27 @@ void main() {
       await tester.tap(find.text('New Reflection'));
       await tester.pumpAndSettle();
 
-      // Verify compassionate zero-pressure banner text is visible.
+      // Verify compassionate zero-pressure banner is visible and Reframe is removed.
       expect(
         find.text(
           "You don't have to save this entry—simply putting your worry into words helps you see it isn't as overwhelming as it feels. If you choose to save it, you can track your anxiety scores and spot patterns over time.",
         ),
         findsOneWidget,
       );
+      expect(find.text('Realistic Reframe'), findsNothing);
+      expect(find.text('What is the realistic truth?'), findsNothing);
+
+      // Verify exact vertical order:
+      // Anxiety Level Before -> Trigger -> Anxious Thought -> Anxiety Level After
+      final beforeY =
+          tester.getTopLeft(find.text('Anxiety Level Before')).dy;
+      final triggerY = tester.getTopLeft(find.text('Trigger')).dy;
+      final worryY = tester.getTopLeft(find.text('Anxious Thought')).dy;
+      final afterY = tester.getTopLeft(find.text('Anxiety Level After')).dy;
+
+      expect(beforeY, lessThan(triggerY));
+      expect(triggerY, lessThan(worryY));
+      expect(worryY, lessThan(afterY));
 
       // Enter text and choose "Release Without Saving" -> must NOT add an entry.
       await tester.enterText(
@@ -156,10 +171,6 @@ void main() {
       await tester.enterText(
         find.widgetWithText(TextField, 'What is the anxious thought?'),
         'Maybe I forgot to unplug the iron.',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextField, 'What is the realistic truth?'),
-        'I unplugged it and checked it off on my routine.',
       );
 
       await tester.ensureVisible(find.text('Save Entry'));

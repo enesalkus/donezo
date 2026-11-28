@@ -1,4 +1,4 @@
-package com.example.anxiety
+package com.donezo
 
 import io.flutter.embedding.android.FlutterActivity
 

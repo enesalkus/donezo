@@ -6,8 +6,8 @@ import '../models/journal_entry.dart';
 import '../providers/journal_provider.dart';
 
 /// CBT Worry Journal screen where users can put anxious thoughts into words,
-/// challenge them with realistic reframes, and optionally save entries to
-/// observe anxiety shifts over time.
+/// rate their anxiety before and after expressing the worry, and optionally
+/// save entries to observe anxiety shifts over time.
 class WorryJournalScreen extends StatelessWidget {
   const WorryJournalScreen({super.key});
 
@@ -51,9 +51,9 @@ class WorryJournalScreen extends StatelessWidget {
             : AppConstants.sosLightBackground;
 
         return DraggableScrollableSheet(
-          initialChildSize: 0.72,
-          minChildSize: 0.45,
-          maxChildSize: 0.92,
+          initialChildSize: 0.62,
+          minChildSize: 0.40,
+          maxChildSize: 0.90,
           expand: false,
           builder: (_, scrollController) {
             return Container(
@@ -140,22 +140,6 @@ class WorryJournalScreen extends StatelessWidget {
                           primaryText: primaryText,
                           secondaryText: secondaryText,
                         ),
-                        const SizedBox(height: 14),
-                        _DetailSection(
-                          label: 'Realistic Reframe',
-                          content: entry.reframe,
-                          icon: Icons.spa_outlined,
-                          backgroundColor: isDark
-                              ? AppConstants.darkCompletedCard
-                              : AppConstants.lightCompletedCard,
-                          borderColor: isDark
-                              ? AppConstants.accentMint.withValues(alpha: 0.5)
-                              : AppConstants.softSage,
-                          primaryText: primaryText,
-                          secondaryText: isDark
-                              ? AppConstants.accentMint
-                              : AppConstants.primaryTeal,
-                        ),
                       ],
                     ),
                   ),
@@ -180,7 +164,8 @@ class WorryJournalScreen extends StatelessWidget {
                                 ),
                               );
                           },
-                          icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                          icon:
+                              const Icon(Icons.delete_outline_rounded, size: 18),
                           label: const Text('Delete'),
                         ),
                         const Spacer(),
@@ -406,7 +391,7 @@ class _JournalEntryCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  entry.reframe,
+                  entry.worry,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -538,8 +523,8 @@ class _DetailSection extends StatelessWidget {
   }
 }
 
-/// Full-page CBT reflection form with a compassionate zero-pressure banner,
-/// anxiety before/after sliders, Save Entry, and Release Without Saving actions.
+/// Simplified 4-step CBT reflection form with a compassionate zero-pressure
+/// banner: Anxiety Level Before -> Trigger -> Anxious Thought -> Anxiety Level After.
 class _NewJournalEntryScreen extends StatefulWidget {
   const _NewJournalEntryScreen();
 
@@ -550,7 +535,6 @@ class _NewJournalEntryScreen extends StatefulWidget {
 class _NewJournalEntryScreenState extends State<_NewJournalEntryScreen> {
   final _triggerController = TextEditingController();
   final _worryController = TextEditingController();
-  final _reframeController = TextEditingController();
 
   int _anxietyBefore = 6;
   int _anxietyAfter = 3;
@@ -560,19 +544,17 @@ class _NewJournalEntryScreenState extends State<_NewJournalEntryScreen> {
   void dispose() {
     _triggerController.dispose();
     _worryController.dispose();
-    _reframeController.dispose();
     super.dispose();
   }
 
   void _handleSave() {
     final trigger = _triggerController.text.trim();
     final worry = _worryController.text.trim();
-    final reframe = _reframeController.text.trim();
 
-    if (trigger.isEmpty || worry.isEmpty || reframe.isEmpty) {
+    if (trigger.isEmpty || worry.isEmpty) {
       setState(() {
         _validationError =
-            'Please fill in the trigger, anxious thought, and realistic reframe to save—or tap "Release Without Saving" anytime.';
+            'Please fill in the trigger and anxious thought to save—or tap "Release Without Saving" anytime.';
       });
       return;
     }
@@ -580,7 +562,6 @@ class _NewJournalEntryScreenState extends State<_NewJournalEntryScreen> {
     Provider.of<JournalProvider>(context, listen: false).addEntry(
       trigger: trigger,
       worry: worry,
-      reframe: reframe,
       anxietyBefore: _anxietyBefore,
       anxietyAfter: _anxietyAfter,
     );
@@ -623,9 +604,7 @@ class _NewJournalEntryScreenState extends State<_NewJournalEntryScreen> {
             : AppConstants.lightTextSecondary.withValues(alpha: 0.6),
       ),
       filled: true,
-      fillColor: isDark
-          ? AppConstants.darkSurface
-          : AppConstants.lightSurface,
+      fillColor: isDark ? AppConstants.darkSurface : AppConstants.lightSurface,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
@@ -706,59 +685,7 @@ class _NewJournalEntryScreenState extends State<_NewJournalEntryScreen> {
               ),
               const SizedBox(height: 20),
 
-              // 1. Trigger
-              Text(
-                'Trigger',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: primaryText,
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _triggerController,
-                textCapitalization: TextCapitalization.sentences,
-                maxLines: 2,
-                decoration: _fieldDecoration(
-                  context: context,
-                  hintText: 'What triggered your anxiety?',
-                  isDark: isDark,
-                ),
-                onChanged: (_) {
-                  if (_validationError != null) {
-                    setState(() => _validationError = null);
-                  }
-                },
-              ),
-              const SizedBox(height: 16),
-
-              // 2. Anxious Thought
-              Text(
-                'Anxious Thought',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: primaryText,
-                ),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _worryController,
-                textCapitalization: TextCapitalization.sentences,
-                maxLines: 3,
-                decoration: _fieldDecoration(
-                  context: context,
-                  hintText: 'What is the anxious thought?',
-                  isDark: isDark,
-                ),
-                onChanged: (_) {
-                  if (_validationError != null) {
-                    setState(() => _validationError = null);
-                  }
-                },
-              ),
-              const SizedBox(height: 18),
-
-              // 3. Anxiety Level Before (1-10, default 6)
+              // 1. Anxiety Level Before (1-10, default 6)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -802,9 +729,9 @@ class _NewJournalEntryScreenState extends State<_NewJournalEntryScreen> {
               ),
               const SizedBox(height: 12),
 
-              // 4. Realistic Reframe
+              // 2. Trigger
               Text(
-                'Realistic Reframe',
+                'Trigger',
                 style: theme.textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: primaryText,
@@ -812,12 +739,38 @@ class _NewJournalEntryScreenState extends State<_NewJournalEntryScreen> {
               ),
               const SizedBox(height: 6),
               TextField(
-                controller: _reframeController,
+                controller: _triggerController,
+                textCapitalization: TextCapitalization.sentences,
+                maxLines: 2,
+                decoration: _fieldDecoration(
+                  context: context,
+                  hintText: 'What triggered your anxiety?',
+                  isDark: isDark,
+                ),
+                onChanged: (_) {
+                  if (_validationError != null) {
+                    setState(() => _validationError = null);
+                  }
+                },
+              ),
+              const SizedBox(height: 16),
+
+              // 3. Anxious Thought
+              Text(
+                'Anxious Thought',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: primaryText,
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _worryController,
                 textCapitalization: TextCapitalization.sentences,
                 maxLines: 3,
                 decoration: _fieldDecoration(
                   context: context,
-                  hintText: 'What is the realistic truth?',
+                  hintText: 'What is the anxious thought?',
                   isDark: isDark,
                 ),
                 onChanged: (_) {
@@ -828,7 +781,7 @@ class _NewJournalEntryScreenState extends State<_NewJournalEntryScreen> {
               ),
               const SizedBox(height: 18),
 
-              // 5. Anxiety Level After (1-10, default 3)
+              // 4. Anxiety Level After (1-10, default 3)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [

@@ -49,17 +49,13 @@ class JournalProvider with ChangeNotifier {
   void addEntry({
     required String trigger,
     required String worry,
-    required String reframe,
     required int anxietyBefore,
     required int anxietyAfter,
     DateTime? createdAt,
   }) {
     final trimmedTrigger = trigger.trim();
     final trimmedWorry = worry.trim();
-    final trimmedReframe = reframe.trim();
-    if (trimmedTrigger.isEmpty ||
-        trimmedWorry.isEmpty ||
-        trimmedReframe.isEmpty) {
+    if (trimmedTrigger.isEmpty || trimmedWorry.isEmpty) {
       return;
     }
 
@@ -67,7 +63,6 @@ class JournalProvider with ChangeNotifier {
       id: 'journal_${DateTime.now().microsecondsSinceEpoch}',
       trigger: trimmedTrigger,
       worry: trimmedWorry,
-      reframe: trimmedReframe,
       anxietyBefore: anxietyBefore.clamp(1, 10),
       anxietyAfter: anxietyAfter.clamp(1, 10),
       createdAt: createdAt ?? DateTime.now(),
