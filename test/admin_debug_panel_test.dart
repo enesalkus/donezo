@@ -55,6 +55,104 @@ void main() {
     });
   });
 
+  group('AdminDebugPanel chronological Healing Mode simulation', () {
+    test(
+        'recalculates accurate streak when past reset and earlier clean days are simulated out of order',
+        () async {
+      final today = DateTime(2026, 11, 28, 14, 0);
+      final tMinus1 = DateTime(2026, 11, 27);
+      final tMinus2 = DateTime(2026, 11, 26);
+      final tMinus3 = DateTime(2026, 11, 25);
+      final tMinus4 = DateTime(2026, 11, 24);
+      final tMinus5 = DateTime(2026, 11, 23);
+
+      final healingProvider = HealingProvider();
+      await healingProvider.initialize(now: today);
+
+      // Step 1: Add clean data for T-1 and today.
+      await AdminDebugPanel.recordSimulationDayAndSync(
+        healingProvider: healingProvider,
+        selectedDate: tMinus1,
+        wasReset: false,
+        now: today,
+      );
+      await AdminDebugPanel.recordSimulationDayAndSync(
+        healingProvider: healingProvider,
+        selectedDate: today,
+        wasReset: false,
+        now: today,
+      );
+      expect(healingProvider.healingStreakDays, 2);
+      expect(healingProvider.bestHealingStreakDays, 2);
+
+      // Step 2: Add a quota reset on T-2.
+      await AdminDebugPanel.recordSimulationDayAndSync(
+        healingProvider: healingProvider,
+        selectedDate: tMinus2,
+        wasReset: true,
+        now: today,
+      );
+      expect(healingProvider.healingStreakDays, 2);
+      expect(healingProvider.bestHealingStreakDays, 2);
+
+      // Step 3: Out-of-order — add earlier clean days on T-3, T-4, and T-5.
+      await AdminDebugPanel.recordSimulationDayAndSync(
+        healingProvider: healingProvider,
+        selectedDate: tMinus3,
+        wasReset: false,
+        now: today,
+      );
+      await AdminDebugPanel.recordSimulationDayAndSync(
+        healingProvider: healingProvider,
+        selectedDate: tMinus4,
+        wasReset: false,
+        now: today,
+      );
+      await AdminDebugPanel.recordSimulationDayAndSync(
+        healingProvider: healingProvider,
+        selectedDate: tMinus5,
+        wasReset: false,
+        now: today,
+      );
+
+      // Current streak must ONLY count clean days after T-2 reset (T-1 & today = 2, NOT 6!).
+      // Best streak accurately reflects the 3-day run (T-5, T-4, T-3) before the T-2 reset.
+      expect(healingProvider.healingStreakDays, 2);
+      expect(healingProvider.bestHealingStreakDays, 3);
+
+      // Confirm persisted debug history survives and Clear wipes it cleanly.
+      final savedHistory = await AdminDebugPanel.loadSimulationHistory();
+      expect(savedHistory['2026-11-26'], isTrue);
+      expect(savedHistory['2026-11-24'], isFalse);
+
+      await AdminDebugPanel.clearSimulationHistory();
+      expect(await AdminDebugPanel.loadSimulationHistory(), isEmpty);
+    });
+
+    test('ends current streak at 0 if today is marked as a quota reset',
+        () async {
+      final today = DateTime(2026, 11, 28, 14, 0);
+      final healingProvider = HealingProvider();
+      await healingProvider.initialize(now: today);
+
+      await AdminDebugPanel.recordSimulationDayAndSync(
+        healingProvider: healingProvider,
+        selectedDate: DateTime(2026, 11, 25),
+        wasReset: false,
+        now: today,
+      );
+      await AdminDebugPanel.recordSimulationDayAndSync(
+        healingProvider: healingProvider,
+        selectedDate: today,
+        wasReset: true,
+        now: today,
+      );
+
+      expect(healingProvider.healingStreakDays, 0);
+      expect(healingProvider.bestHealingStreakDays, 3);
+    });
+  });
+
   group('SosButton long-press & AdminDebugPanel data injection', () {
     testWidgets('SosButton supports both normal tap and optional onLongPress',
         (WidgetTester tester) async {

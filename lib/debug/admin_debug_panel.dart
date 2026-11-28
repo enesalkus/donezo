@@ -1,5 +1,8 @@
+import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_constants.dart';
 import '../providers/healing_provider.dart';
 import '../providers/journal_provider.dart';
@@ -12,6 +15,10 @@ import '../services/preferences_service.dart';
 /// be cleanly removed before production release.
 class AdminDebugPanel {
   AdminDebugPanel._();
+
+  /// Isolated SharedPreferences key storing per-date debug simulation flags
+  /// (`Map<String, bool>`: `YYYY-MM-DD` -> `wasReset`).
+  static const String debugHistoryPrefsKey = 'debug_healing_simulation_history';
 
   /// Opens the hidden Admin / Debug Control Panel dialog.
   static Future<void> show(BuildContext context) {
@@ -44,6 +51,167 @@ class AdminDebugPanel {
     }
     return candidate;
   }
+
+  /// Loads the persisted per-date debug Healing Mode simulation history.
+  static Future<Map<String, bool>> loadSimulationHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(debugHistoryPrefsKey);
+    if (raw == null || raw.isEmpty) {
+      return <String, bool>{};
+    }
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return decoded.map(
+          (key, value) => MapEntry(key, value == true),
+        );
+      }
+    } on FormatException {
+      // Fall back to empty map if stored JSON is malformed.
+    }
+    return <String, bool>{};
+  }
+
+  /// Persists the per-date debug simulation history map as JSON.
+  static Future<void> saveSimulationHistory(Map<String, bool> history) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(debugHistoryPrefsKey, jsonEncode(history));
+  }
+
+  /// Removes the isolated debug simulation history key from SharedPreferences.
+  static Future<void> clearSimulationHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(debugHistoryPrefsKey);
+  }
+
+  /// Chronologically walks day-by-day from the earliest date in [history] up
+  /// to [now] (defaults to today) to compute accurate `currentStreak` and
+  /// `bestStreak` values regardless of the order in which dates were simulated.
+  static ({int currentStreak, int bestStreak, DateTime earliestDate})
+      recalculateChronologicalStreaks({
+    required Map<String, bool> history,
+    DateTime? now,
+  }) {
+    final referenceNow = now ?? DateTime.now();
+    final todayDay = DateTime(
+      referenceNow.year,
+      referenceNow.month,
+      referenceNow.day,
+    );
+
+    DateTime? earliestDate;
+    for (final key in history.keys) {
+      final parsed = DateTime.tryParse(key);
+      if (parsed == null) continue;
+      final normalized = DateTime(parsed.year, parsed.month, parsed.day);
+      if (earliestDate == null || normalized.isBefore(earliestDate)) {
+        earliestDate = normalized;
+      }
+    }
+
+    if (earliestDate == null) {
+      return (currentStreak: 0, bestStreak: 0, earliestDate: todayDay);
+    }
+
+    // Clamp walk end to today (if earliestDate is after today, return 0s).
+    if (earliestDate.isAfter(todayDay)) {
+      return (currentStreak: 0, bestStreak: 0, earliestDate: earliestDate);
+    }
+
+    int runningStreak = 0;
+    int bestStreak = 0;
+    var cursor = earliestDate;
+
+    while (!cursor.isAfter(todayDay)) {
+      final key = formatCalendarDate(cursor);
+      if (history[key] == true) {
+        runningStreak = 0;
+      } else {
+        runningStreak += 1;
+        bestStreak = math.max(bestStreak, runningStreak);
+      }
+      cursor = cursor.add(const Duration(days: 1));
+    }
+
+    return (
+      currentStreak: runningStreak,
+      bestStreak: bestStreak,
+      earliestDate: earliestDate,
+    );
+  }
+
+  /// Records a simulated day (`selectedDate` -> `wasReset`) in the isolated
+  /// debug history, recalculates chronological streaks from the earliest
+  /// simulated date through [now], syncs [PreferencesService], and reloads
+  /// [healingProvider] immediately.
+  static Future<({int currentStreak, int bestStreak, DateTime earliestDate})>
+      recordSimulationDayAndSync({
+    required HealingProvider healingProvider,
+    required DateTime selectedDate,
+    required bool wasReset,
+    int mockPhotosUsed = 0,
+    DateTime? now,
+  }) async {
+    final referenceNow = now ?? DateTime.now();
+    final todayDay = DateTime(
+      referenceNow.year,
+      referenceNow.month,
+      referenceNow.day,
+    );
+    final todayKey = formatCalendarDate(todayDay);
+    final selectedKey = formatCalendarDate(selectedDate);
+
+    final history = await loadSimulationHistory();
+    history[selectedKey] = wasReset;
+    await saveSimulationHistory(history);
+
+    final result = recalculateChronologicalStreaks(
+      history: history,
+      now: referenceNow,
+    );
+
+    final prefs = PreferencesService.instance;
+    final initialQuota =
+        healingProvider.isEnabled ? healingProvider.initialDailyQuota : 5;
+    final weeklyDecrement =
+        healingProvider.isEnabled ? healingProvider.weeklyDecrement : 1;
+
+    final earliestAnchor = DateTime(
+      result.earliestDate.year,
+      result.earliestDate.month,
+      result.earliestDate.day,
+      9,
+      0,
+    );
+
+    final int photosUsedForToday;
+    if (history[todayKey] == true) {
+      photosUsedForToday = 0;
+    } else if (selectedKey == todayKey) {
+      photosUsedForToday = mockPhotosUsed;
+    } else {
+      photosUsedForToday =
+          healingProvider.isEnabled ? healingProvider.photosUsedToday : 0;
+    }
+
+    await prefs.setIsHealingModeEnabled(true);
+    await prefs.setHealingInitialDailyQuota(initialQuota);
+    await prefs.setHealingCurrentDailyQuota(initialQuota);
+    await prefs.setHealingWeeklyDecrement(weeklyDecrement);
+    await prefs.setHealingWeekNumber(1);
+    await prefs.setHealingWeekStartDate(earliestAnchor.toIso8601String());
+    await prefs.setHealingLastQuotaDate(todayKey);
+    await prefs.setHealingPhotosUsedToday(photosUsedForToday);
+    await prefs.setHealingStreakDays(result.currentStreak);
+    await prefs.setBestHealingStreakDays(result.bestStreak);
+
+    // Reload provider so weekly quota step-down evaluates cleanly from
+    // earliestAnchor while preserving the exact recalculated streaks.
+    await healingProvider.reload(now: referenceNow);
+
+    return result;
+  }
 }
 
 class _AdminDebugDialog extends StatefulWidget {
@@ -62,7 +230,7 @@ class _AdminDebugDialogState extends State<_AdminDebugDialog> {
   );
 
   late DateTime _selectedDate;
-  final Set<String> _debugMarkedDates = <String>{};
+  final Map<String, bool> _simulationHistory = <String, bool>{};
 
   int _anxietyBefore = 8;
   int _anxietyAfter = 4;
@@ -75,10 +243,29 @@ class _AdminDebugDialogState extends State<_AdminDebugDialog> {
     super.initState();
     final journalProvider =
         Provider.of<JournalProvider>(context, listen: false);
-    final occupied = _collectOccupiedDates(journalProvider);
     _selectedDate = AdminDebugPanel.findNearestEmptyPastDate(
-      occupiedDates: occupied,
+      occupiedDates: _collectOccupiedDates(journalProvider),
     );
+    _loadPersistedDebugHistory(journalProvider);
+  }
+
+  Future<void> _loadPersistedDebugHistory(
+    JournalProvider journalProvider,
+  ) async {
+    final loaded = await AdminDebugPanel.loadSimulationHistory();
+    if (!mounted || loaded.isEmpty) return;
+
+    setState(() {
+      _simulationHistory
+        ..clear()
+        ..addAll(loaded);
+      final occupied = _collectOccupiedDates(journalProvider);
+      if (occupied.contains(AdminDebugPanel.formatCalendarDate(_selectedDate))) {
+        _selectedDate = AdminDebugPanel.findNearestEmptyPastDate(
+          occupiedDates: occupied,
+        );
+      }
+    });
   }
 
   @override
@@ -89,7 +276,7 @@ class _AdminDebugDialogState extends State<_AdminDebugDialog> {
   }
 
   Set<String> _collectOccupiedDates(JournalProvider journalProvider) {
-    final dates = <String>{..._debugMarkedDates};
+    final dates = <String>{..._simulationHistory.keys};
     for (final entry in journalProvider.entries) {
       dates.add(AdminDebugPanel.formatCalendarDate(entry.createdAt));
     }
@@ -157,50 +344,27 @@ class _AdminDebugDialogState extends State<_AdminDebugDialog> {
 
     final dateKey = AdminDebugPanel.formatCalendarDate(_selectedDate);
     setState(() {
-      _debugMarkedDates.add(dateKey);
       _statusMessage =
           'Added journal entry for $dateKey ($_anxietyBefore → $_anxietyAfter).';
     });
   }
 
   Future<void> _applyHealingSimulation(HealingProvider healingProvider) async {
-    final prefs = PreferencesService.instance;
-    final initialQuota =
-        healingProvider.isEnabled ? healingProvider.initialDailyQuota : 5;
-    final weeklyDecrement =
-        healingProvider.isEnabled ? healingProvider.weeklyDecrement : 1;
+    final selectedKey = AdminDebugPanel.formatCalendarDate(_selectedDate);
 
-    final anchor = DateTime(
-      _selectedDate.year,
-      _selectedDate.month,
-      _selectedDate.day,
-      9,
-      0,
+    final result = await AdminDebugPanel.recordSimulationDayAndSync(
+      healingProvider: healingProvider,
+      selectedDate: _selectedDate,
+      wasReset: _simulateQuotaReset,
+      mockPhotosUsed: _mockPhotosUsed,
     );
-    final anchorDateKey = AdminDebugPanel.formatCalendarDate(anchor);
-
-    await prefs.setIsHealingModeEnabled(true);
-    await prefs.setHealingInitialDailyQuota(initialQuota);
-    await prefs.setHealingCurrentDailyQuota(initialQuota);
-    await prefs.setHealingWeeklyDecrement(weeklyDecrement);
-    await prefs.setHealingWeekNumber(1);
-    await prefs.setHealingWeekStartDate(anchor.toIso8601String());
-    await prefs.setHealingLastQuotaDate(anchorDateKey);
-    await prefs.setHealingStreakDays(0);
-    await prefs.setHealingPhotosUsedToday(
-      _simulateQuotaReset ? 0 : _mockPhotosUsed,
-    );
-
-    // Reload provider and let evaluateRollovers naturally compute elapsed weeks,
-    // quota step-downs, and Trust Streak against DateTime.now().
-    await healingProvider.reload();
 
     if (!mounted) return;
     setState(() {
-      _debugMarkedDates.add(anchorDateKey);
+      _simulationHistory[selectedKey] = _simulateQuotaReset;
       _statusMessage = _simulateQuotaReset
-          ? 'Simulated quota reset on $anchorDateKey → Streak: ${healingProvider.healingStreakDays}d, Week ${healingProvider.weekNumber}.'
-          : 'Simulated Healing Mode from $anchorDateKey → Week ${healingProvider.weekNumber}, Quota ${healingProvider.currentDailyQuota}/day, Streak ${healingProvider.healingStreakDays}d.';
+          ? 'Recorded reset on $selectedKey → Streak: ${result.currentStreak}d (Best: ${result.bestStreak}d), Week ${healingProvider.weekNumber}.'
+          : 'Recorded clean day on $selectedKey → Week ${healingProvider.weekNumber}, Quota ${healingProvider.currentDailyQuota}/day, Streak ${result.currentStreak}d (Best: ${result.bestStreak}d).';
     });
   }
 
@@ -212,23 +376,28 @@ class _AdminDebugDialogState extends State<_AdminDebugDialog> {
     if (!mounted) return;
     setState(() {
       _statusMessage =
-          'Providers refreshed (Week ${healingProvider.weekNumber}, ${journalProvider.entries.length} journal entries).';
+          'Providers refreshed (Week ${healingProvider.weekNumber}, Streak ${healingProvider.healingStreakDays}d, ${journalProvider.entries.length} entries).';
     });
   }
 
-  void _clearJournalEntries(JournalProvider journalProvider) {
+  Future<void> _clearJournalAndDebugHistory(
+    JournalProvider journalProvider,
+  ) async {
     final existing = journalProvider.entries.toList();
     for (final entry in existing) {
       journalProvider.deleteEntry(entry.id);
     }
-    _debugMarkedDates.clear();
+    await AdminDebugPanel.clearSimulationHistory();
+    if (!mounted) return;
 
+    _simulationHistory.clear();
     final freshPastDate = AdminDebugPanel.findNearestEmptyPastDate(
       occupiedDates: const <String>{},
     );
     setState(() {
       _selectedDate = freshPastDate;
-      _statusMessage = 'Cleared ${existing.length} journal entries.';
+      _statusMessage =
+          'Cleared ${existing.length} journal entries & debug history.';
     });
   }
 
@@ -614,7 +783,7 @@ class _AdminDebugDialogState extends State<_AdminDebugDialog> {
       actions: [
         TextButton.icon(
           style: TextButton.styleFrom(foregroundColor: destructiveColor),
-          onPressed: () => _clearJournalEntries(journalProvider),
+          onPressed: () => _clearJournalAndDebugHistory(journalProvider),
           icon: const Icon(Icons.delete_outline_rounded, size: 18),
           label: const Text('Clear Journal Entries'),
         ),
