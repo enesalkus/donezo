@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import '../models/check_item.dart';
+import '../models/journal_entry.dart';
 
 /// Singleton service managing the local offline-first SQLite database.
 /// Encapsulates all table schemas, migrations, and CRUD operations so
@@ -14,8 +15,9 @@ class DatabaseHelper {
   factory DatabaseHelper() => instance;
 
   static const String _databaseName = 'donezo_tracker.db';
-  static const int _databaseVersion = 1;
+  static const int _databaseVersion = 2;
   static const String tableCheckItems = 'check_items';
+  static const String tableJournalEntries = 'journal_entries';
 
   Database? _database;
   Future<Database>? _openingFuture;
@@ -43,7 +45,7 @@ class DatabaseHelper {
     );
   }
 
-  /// Creates the initial schema for version 1.
+  /// Creates the initial schema for fresh installs.
   Future<void> _onCreate(Database db, int version) async {
     await db.execute('''
       CREATE TABLE $tableCheckItems (
@@ -56,12 +58,28 @@ class DatabaseHelper {
         nfcTagId TEXT
       )
     ''');
+    await _createJournalEntriesTable(db);
   }
 
-  /// Migration hook reserved for future schema updates
-  /// (e.g., Worry Diary entries, Analytics logs, Verification attachments).
+  /// Safely migrates existing databases without losing user data.
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // Future schema migrations will be added here sequentially by version.
+    if (oldVersion < 2) {
+      await _createJournalEntriesTable(db);
+    }
+  }
+
+  Future<void> _createJournalEntriesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $tableJournalEntries (
+        id TEXT PRIMARY KEY,
+        "trigger" TEXT NOT NULL,
+        worry TEXT NOT NULL,
+        reframe TEXT NOT NULL,
+        anxietyBefore INTEGER NOT NULL,
+        anxietyAfter INTEGER NOT NULL,
+        createdAt TEXT NOT NULL
+      )
+    ''');
   }
 
   // ---------------------------------------------------------------------------
@@ -135,6 +153,40 @@ class DatabaseHelper {
       },
       where: isVacationItem != null ? 'isVacationItem = ?' : null,
       whereArgs: isVacationItem != null ? [isVacationItem ? 1 : 0] : null,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Worry Journal CRUD Operations
+  // ---------------------------------------------------------------------------
+
+  /// Retrieves all saved CBT Worry Journal entries ordered newest-first.
+  Future<List<JournalEntry>> getJournalEntries() async {
+    final db = await database;
+    final maps = await db.query(
+      tableJournalEntries,
+      orderBy: 'createdAt DESC',
+    );
+    return maps.map(JournalEntry.fromMap).toList();
+  }
+
+  /// Inserts a new [JournalEntry] into SQLite.
+  Future<void> insertJournalEntry(JournalEntry entry) async {
+    final db = await database;
+    await db.insert(
+      tableJournalEntries,
+      entry.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Permanently removes a [JournalEntry] matching [id].
+  Future<void> deleteJournalEntry(String id) async {
+    final db = await database;
+    await db.delete(
+      tableJournalEntries,
+      where: 'id = ?',
+      whereArgs: [id],
     );
   }
 

@@ -12,6 +12,7 @@ import '../widgets/empty_checklist_view.dart';
 import '../widgets/healing_mode_card.dart';
 import '../widgets/sos_button.dart';
 import 'calming_center_screen.dart';
+import 'worry_journal_screen.dart';
 
 /// Main screen of the Anxiety app.
 /// Displays home verification tasks, reassuring progress indicators,
@@ -189,6 +190,19 @@ class HomeScreen extends StatelessWidget {
           ],
         ),
         actions: [
+          // CBT Worry Journal Button
+          IconButton(
+            tooltip: 'Worry Journal',
+            icon: const Icon(Icons.menu_book_outlined),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const WorryJournalScreen(),
+                ),
+              );
+            },
+          ),
+
           // Theme Toggle Button
           IconButton(
             tooltip: isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme',

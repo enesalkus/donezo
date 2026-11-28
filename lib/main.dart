@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'constants/app_constants.dart';
 import 'providers/checklist_provider.dart';
 import 'providers/healing_provider.dart';
+import 'providers/journal_provider.dart';
 import 'providers/theme_provider.dart';
 import 'screens/home_screen.dart';
 import 'screens/onboarding_screen.dart';
@@ -20,20 +21,23 @@ Future<MindSafeApp> createMindSafeApp({
   final themeProvider = ThemeProvider(preferencesService: prefs);
   final checklistProvider = ChecklistProvider(preferencesService: prefs);
   final healingProvider = HealingProvider(preferencesService: prefs);
+  final journalProvider = JournalProvider();
 
   final results = await Future.wait<Object?>([
     themeProvider.initialize(),
     checklistProvider.initialize(),
     healingProvider.initialize(),
+    journalProvider.initialize(),
     prefs.hasCompletedOnboarding,
   ]);
 
-  final hasCompletedOnboarding = results[3] as bool;
+  final hasCompletedOnboarding = results[4] as bool;
 
   return MindSafeApp(
     themeProvider: themeProvider,
     checklistProvider: checklistProvider,
     healingProvider: healingProvider,
+    journalProvider: journalProvider,
     showOnboarding: !hasCompletedOnboarding,
   );
 }
@@ -56,6 +60,7 @@ class MindSafeApp extends StatelessWidget {
   final ThemeProvider? themeProvider;
   final ChecklistProvider? checklistProvider;
   final HealingProvider? healingProvider;
+  final JournalProvider? journalProvider;
   final bool showOnboarding;
 
   const MindSafeApp({
@@ -63,6 +68,7 @@ class MindSafeApp extends StatelessWidget {
     this.themeProvider,
     this.checklistProvider,
     this.healingProvider,
+    this.journalProvider,
     this.showOnboarding = false,
   });
 
@@ -91,6 +97,14 @@ class MindSafeApp extends StatelessWidget {
         else
           ChangeNotifierProvider<HealingProvider>(
             create: (_) => HealingProvider()..initialize(),
+          ),
+        if (journalProvider != null)
+          ChangeNotifierProvider<JournalProvider>.value(
+            value: journalProvider!,
+          )
+        else
+          ChangeNotifierProvider<JournalProvider>(
+            create: (_) => JournalProvider()..initialize(),
           ),
       ],
       child: Consumer<ThemeProvider>(
