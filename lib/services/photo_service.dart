@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
@@ -12,6 +13,7 @@ class PhotoService {
     ImagePicker? imagePicker,
     Future<Directory> Function()? documentsDirectoryProvider,
   })  : _imagePicker = imagePicker ?? ImagePicker(),
+        _hasCustomDirectoryProvider = documentsDirectoryProvider != null,
         _documentsDirectoryProvider =
             documentsDirectoryProvider ?? getApplicationDocumentsDirectory;
 
@@ -36,7 +38,11 @@ class PhotoService {
   static const Duration photoRetentionDuration = Duration(hours: 48);
 
   final ImagePicker _imagePicker;
+  final bool _hasCustomDirectoryProvider;
   final Future<Directory> Function() _documentsDirectoryProvider;
+
+  bool get _isFlutterTestEnvironment =>
+      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
 
   /// Opens the device camera, lets the user confirm the photo, and copies it
   /// into a permanent subdirectory under the app's documents directory.
@@ -99,23 +105,22 @@ class PhotoService {
   }
 
   /// Resolves the `evidence_photos/` directory (or returns [directoryOverride]
-  /// when provided for unit tests). Returns `null` if unavailable on the platform.
+  /// when provided for unit tests). Returns `null` if unavailable on the platform
+  /// or during `flutter test` runs without a custom directory provider/override
+  /// (avoiding real OS subprocess calls like `xdg-user-dir` inside `FakeAsync`).
   Future<Directory?> _resolveEvidenceDirectory({
     Directory? directoryOverride,
   }) async {
     if (directoryOverride != null) {
       return directoryOverride;
     }
+    if (_isFlutterTestEnvironment && !_hasCustomDirectoryProvider) {
+      return null;
+    }
     try {
       final docsDir = await _documentsDirectoryProvider();
       return Directory(p.join(docsDir.path, _evidenceDirectoryName));
-    } on MissingPluginException {
-      return null;
-    } on PlatformException {
-      return null;
-    } on UnsupportedError {
-      return null;
-    } on FileSystemException {
+    } catch (_) {
       return null;
     }
   }

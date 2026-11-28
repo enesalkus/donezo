@@ -14,14 +14,17 @@ class ChecklistProvider with ChangeNotifier {
   final DatabaseHelper _databaseHelper;
   final PreferencesService _preferencesService;
   final PhotoService _photoService;
+  final bool _enableAutoPhotoCleanup;
 
   ChecklistProvider({
     DatabaseHelper? databaseHelper,
     PreferencesService? preferencesService,
     PhotoService? photoService,
+    bool enableAutoPhotoCleanup = true,
   })  : _databaseHelper = databaseHelper ?? DatabaseHelper.instance,
         _preferencesService = preferencesService ?? PreferencesService.instance,
-        _photoService = photoService ?? PhotoService.instance;
+        _photoService = photoService ?? PhotoService.instance,
+        _enableAutoPhotoCleanup = enableAutoPhotoCleanup;
 
   bool _isVacationMode = false;
   bool _isInitialized = false;
@@ -129,7 +132,9 @@ class ChecklistProvider with ChangeNotifier {
       ..clear()
       ..addAll(storedItems);
 
-    await cleanupExpiredPhotos(now: now);
+    if (_enableAutoPhotoCleanup) {
+      await cleanupExpiredPhotos(now: now);
+    }
 
     _isInitialized = true;
     notifyListeners();
