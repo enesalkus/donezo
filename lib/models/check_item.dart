@@ -1,6 +1,6 @@
 /// Model representing a single home safety verification task.
 /// Includes support for completed status, reassurance timestamp, vacation mode tag,
-/// and future verification properties (photo confirmation and NFC tag ID).
+/// photo confirmation, and physical NFC tag verification.
 class CheckItem {
   final String id;
   final String title;
@@ -9,6 +9,7 @@ class CheckItem {
   final bool isVacationItem;
   final String? photoPath;
   final String? nfcTagId;
+  final bool verifiedByNfc;
 
   const CheckItem({
     required this.id,
@@ -18,6 +19,7 @@ class CheckItem {
     this.isVacationItem = false,
     this.photoPath,
     this.nfcTagId,
+    this.verifiedByNfc = false,
   });
 
   /// Creates a copy of this [CheckItem] with the given fields replaced.
@@ -31,6 +33,8 @@ class CheckItem {
     String? photoPath,
     bool clearPhotoPath = false,
     String? nfcTagId,
+    bool clearNfcTagId = false,
+    bool? verifiedByNfc,
   }) {
     return CheckItem(
       id: id ?? this.id,
@@ -39,11 +43,12 @@ class CheckItem {
       completedAt: clearCompletedAt ? null : (completedAt ?? this.completedAt),
       isVacationItem: isVacationItem ?? this.isVacationItem,
       photoPath: clearPhotoPath ? null : (photoPath ?? this.photoPath),
-      nfcTagId: nfcTagId ?? this.nfcTagId,
+      nfcTagId: clearNfcTagId ? null : (nfcTagId ?? this.nfcTagId),
+      verifiedByNfc: verifiedByNfc ?? this.verifiedByNfc,
     );
   }
 
-  /// Converts this [CheckItem] into a Map (ready for future persistence/database storage).
+  /// Converts this [CheckItem] into a Map for SQLite persistence.
   Map<String, dynamic> toMap() {
     return {
       'id': id,
@@ -53,10 +58,11 @@ class CheckItem {
       'isVacationItem': isVacationItem ? 1 : 0,
       'photoPath': photoPath,
       'nfcTagId': nfcTagId,
+      'verifiedByNfc': verifiedByNfc ? 1 : 0,
     };
   }
 
-  /// Factory constructor to create a [CheckItem] from a Map.
+  /// Factory constructor to create a [CheckItem] from a SQLite row Map.
   factory CheckItem.fromMap(Map<String, dynamic> map) {
     return CheckItem(
       id: map['id'] as String,
@@ -69,6 +75,7 @@ class CheckItem {
           map['isVacationItem'] == 1 || map['isVacationItem'] == true,
       photoPath: map['photoPath'] as String?,
       nfcTagId: map['nfcTagId'] as String?,
+      verifiedByNfc: map['verifiedByNfc'] == 1 || map['verifiedByNfc'] == true,
     );
   }
 
@@ -83,7 +90,8 @@ class CheckItem {
           completedAt == other.completedAt &&
           isVacationItem == other.isVacationItem &&
           photoPath == other.photoPath &&
-          nfcTagId == other.nfcTagId;
+          nfcTagId == other.nfcTagId &&
+          verifiedByNfc == other.verifiedByNfc;
 
   @override
   int get hashCode =>
@@ -93,5 +101,6 @@ class CheckItem {
       completedAt.hashCode ^
       isVacationItem.hashCode ^
       photoPath.hashCode ^
-      nfcTagId.hashCode;
+      nfcTagId.hashCode ^
+      verifiedByNfc.hashCode;
 }

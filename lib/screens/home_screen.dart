@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_constants.dart';
@@ -6,6 +7,7 @@ import '../models/check_item.dart';
 import '../providers/checklist_provider.dart';
 import '../providers/healing_provider.dart';
 import '../providers/theme_provider.dart';
+import '../services/nfc_service.dart';
 import '../widgets/add_task_dialog.dart';
 import '../widgets/check_item_tile.dart';
 import '../widgets/checklist_progress_card.dart';
@@ -18,11 +20,253 @@ import 'worry_journal_screen.dart';
 
 /// Main screen of the Anxiety app.
 /// Displays home verification tasks, reassuring progress indicators,
-/// and mode transitions between Daily Routine and Vacation Mode.
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+/// passive NFC verification, and mode transitions between Daily Routine
+/// and Vacation Mode.
+class HomeScreen extends StatefulWidget {
+  final NfcService? nfcService;
 
-  void _showResetConfirmation(BuildContext context, ChecklistProvider checklistProvider) {
+  const HomeScreen({
+    super.key,
+    this.nfcService,
+  });
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  StreamSubscription<String>? _nfcSubscription;
+  bool _isLinkingNfc = false;
+
+  NfcService get _nfcService => widget.nfcService ?? NfcService.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _nfcSubscription = _nfcService.tagStream.listen(_handlePassiveNfcTag);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initPassiveNfc();
+    });
+  }
+
+  @override
+  void dispose() {
+    _nfcSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _initPassiveNfc() async {
+    await _nfcService.startPassiveListening();
+    final initialTagId = await _nfcService.getInitialTagId();
+    if (initialTagId != null && mounted) {
+      _handlePassiveNfcTag(initialTagId);
+    }
+  }
+
+  void _handlePassiveNfcTag(String tagId) {
+    if (_isLinkingNfc || !mounted) return;
+
+    final checklistProvider =
+        Provider.of<ChecklistProvider>(context, listen: false);
+    final matched = checklistProvider.verifyByNfcTag(tagId);
+    if (matched != null && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Verified via NFC: ${matched.title}'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+    }
+  }
+
+  Future<void> _handleManageNfc(
+    BuildContext context,
+    ChecklistProvider checklistProvider,
+    CheckItem item,
+  ) async {
+    if (item.nfcTagId != null) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          final theme = Theme.of(dialogContext);
+          final isDark = theme.brightness == Brightness.dark;
+          final accent =
+              isDark ? AppConstants.accentMint : AppConstants.primaryTeal;
+          final warningColor = isDark
+              ? AppConstants.sosDarkBackground
+              : AppConstants.sosLightBackground;
+
+          return AlertDialog(
+            title: Row(
+              children: [
+                Icon(Icons.nfc_rounded, color: accent, size: 24),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('NFC Tag Linked')),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Tapping this NFC tag will automatically verify "${item.title}" without needing a photo.',
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppConstants.darkSurfaceSecondary
+                        : AppConstants.lightSurfaceSecondary,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    'Tag ID: ${item.nfcTagId}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: warningColor),
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  checklistProvider.unlinkNfcTag(item.id);
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content:
+                            Text('Unlinked NFC tag from "${item.title}".'),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                },
+                child: const Text('Unlink Tag'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      );
+      return;
+    }
+
+    // Unlinked task: pause passive auto-verify and capture the next scanned tag.
+    _isLinkingNfc = true;
+    await _nfcService.startPassiveListening();
+    if (!context.mounted) {
+      _isLinkingNfc = false;
+      return;
+    }
+
+    StreamSubscription<String>? linkSub;
+    String? scannedTagId;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final isDark = theme.brightness == Brightness.dark;
+        final accent =
+            isDark ? AppConstants.accentMint : AppConstants.primaryTeal;
+
+        linkSub ??= _nfcService.tagStream.listen((tagId) {
+          scannedTagId = tagId;
+          linkSub?.cancel();
+          linkSub = null;
+          if (dialogContext.mounted) {
+            Navigator.of(dialogContext).pop();
+          }
+        });
+
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.nfc_rounded, color: accent, size: 24),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('Link NFC Tag')),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isDark
+                      ? AppConstants.accentMint.withValues(alpha: 0.16)
+                      : AppConstants.pastelTeal,
+                ),
+                child: Icon(Icons.nfc_rounded, size: 38, color: accent),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Tap an NFC tag to link with this task',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Hold the back of your phone near your physical NFC sticker for "${item.title}".',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: isDark
+                      ? AppConstants.darkTextSecondary
+                      : AppConstants.lightTextSecondary,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+          ],
+        );
+      },
+    );
+
+    await linkSub?.cancel();
+    _isLinkingNfc = false;
+
+    if (scannedTagId != null && mounted) {
+      checklistProvider.linkNfcTag(item.id, scannedTagId!);
+      ScaffoldMessenger.of(this.context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Linked NFC tag to "${item.title}".'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+    }
+  }
+
+  void _showResetConfirmation(
+    BuildContext context,
+    ChecklistProvider checklistProvider,
+  ) {
     showDialog(
       context: context,
       builder: (dialogContext) {
@@ -46,7 +290,9 @@ class HomeScreen extends StatelessWidget {
                 checklistProvider.resetCurrentList();
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text('Active routine has been reset for a fresh check.'),
+                    content: Text(
+                      'Active routine has been reset for a fresh check.',
+                    ),
                     duration: Duration(seconds: 2),
                   ),
                 );
@@ -59,7 +305,10 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  void _openAddTaskDialog(BuildContext context, ChecklistProvider checklistProvider) {
+  void _openAddTaskDialog(
+    BuildContext context,
+    ChecklistProvider checklistProvider,
+  ) {
     showDialog(
       context: context,
       builder: (_) => AddTaskDialog(
@@ -285,7 +534,8 @@ class HomeScreen extends StatelessWidget {
               child: items.isEmpty
                   ? EmptyChecklistView(
                       isVacationMode: isVacation,
-                      onAddTask: () => _openAddTaskDialog(context, checklistProvider),
+                      onAddTask: () =>
+                          _openAddTaskDialog(context, checklistProvider),
                     )
                   : ListView(
                       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -309,7 +559,10 @@ class HomeScreen extends StatelessWidget {
 
                         // Section Header
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 4,
+                          ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -317,7 +570,10 @@ class HomeScreen extends StatelessWidget {
                                 isVacation
                                     ? 'Vacation Checks'
                                     : 'Daily Checkpoints',
-                                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(
                                       fontWeight: FontWeight.w700,
                                       color: isDark
                                           ? AppConstants.darkTextSecondary
@@ -327,7 +583,10 @@ class HomeScreen extends StatelessWidget {
                               ),
                               Text(
                                 '${checklistProvider.completedCount}/${checklistProvider.totalCount} completed',
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
                                       color: isDark
                                           ? AppConstants.darkTextSecondary
                                           : AppConstants.lightTextSecondary,
@@ -343,8 +602,10 @@ class HomeScreen extends StatelessWidget {
                           (item) => CheckItemTile(
                             key: ValueKey(item.id),
                             item: item,
-                            onToggle: () => checklistProvider.toggleTask(item.id),
-                            onDelete: () => checklistProvider.deleteTask(item.id),
+                            onToggle: () =>
+                                checklistProvider.toggleTask(item.id),
+                            onDelete: () =>
+                                checklistProvider.deleteTask(item.id),
                             onCapturePhoto: () => _handleCapturePhoto(
                               context,
                               checklistProvider,
@@ -353,6 +614,11 @@ class HomeScreen extends StatelessWidget {
                             ),
                             onRemovePhoto: () =>
                                 checklistProvider.removePhotoFromTask(item.id),
+                            onManageNfc: () => _handleManageNfc(
+                              context,
+                              checklistProvider,
+                              item,
+                            ),
                           ),
                         ),
                       ],
@@ -434,12 +700,9 @@ class _ModeTabButton extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    final activeBg = isDark
-        ? AppConstants.accentMint
-        : AppConstants.primaryTeal;
-    final activeFg = isDark
-        ? AppConstants.darkBackground
-        : Colors.white;
+    final activeBg =
+        isDark ? AppConstants.accentMint : AppConstants.primaryTeal;
+    final activeFg = isDark ? AppConstants.darkBackground : Colors.white;
 
     final inactiveFg = isDark
         ? AppConstants.darkTextSecondary

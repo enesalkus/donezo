@@ -15,11 +15,12 @@ class DatabaseHelper {
   factory DatabaseHelper() => instance;
 
   static const String _databaseName = 'donezo_tracker.db';
-  static const int _databaseVersion = 4;
+  static const int _databaseVersion = 5;
   static const String tableCheckItems = 'check_items';
   static const String tableJournalEntries = 'journal_entries';
   static const String idxJournalCreatedAt = 'idx_journal_created_at';
   static const String idxChecklistCompleted = 'idx_checklist_completed';
+  static const String idxChecklistNfcTag = 'idx_checklist_nfc_tag';
 
   Database? _database;
   Future<Database>? _openingFuture;
@@ -57,11 +58,13 @@ class DatabaseHelper {
         completedAt TEXT,
         isVacationItem INTEGER NOT NULL,
         photoPath TEXT,
-        nfcTagId TEXT
+        nfcTagId TEXT,
+        verifiedByNfc INTEGER NOT NULL DEFAULT 0
       )
     ''');
     await _createJournalEntriesTable(db);
     await _createPerformanceIndexes(db);
+    await _createNfcTagIndex(db);
   }
 
   /// Safely migrates existing databases without losing user data.
@@ -74,6 +77,9 @@ class DatabaseHelper {
     if (oldVersion < 4) {
       await _createPerformanceIndexes(db);
     }
+    if (oldVersion < 5) {
+      await _migrateCheckItemsToV5(db);
+    }
   }
 
   Future<void> _createPerformanceIndexes(Database db) async {
@@ -85,6 +91,33 @@ class DatabaseHelper {
       CREATE INDEX IF NOT EXISTS $idxChecklistCompleted
       ON $tableCheckItems (isCompleted)
     ''');
+  }
+
+  Future<void> _createNfcTagIndex(Database db) async {
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS $idxChecklistNfcTag
+      ON $tableCheckItems (nfcTagId)
+    ''');
+  }
+
+  /// Safely ensures `nfcTagId`, `verifiedByNfc`, and `idx_checklist_nfc_tag`
+  /// exist on `check_items` without losing any existing task data.
+  Future<void> _migrateCheckItemsToV5(Database db) async {
+    final columnsInfo = await db.rawQuery('PRAGMA table_info($tableCheckItems)');
+    final columnNames =
+        columnsInfo.map((row) => row['name'] as String).toSet();
+
+    if (!columnNames.contains('nfcTagId')) {
+      await db.execute(
+        'ALTER TABLE $tableCheckItems ADD COLUMN nfcTagId TEXT',
+      );
+    }
+    if (!columnNames.contains('verifiedByNfc')) {
+      await db.execute(
+        'ALTER TABLE $tableCheckItems ADD COLUMN verifiedByNfc INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    await _createNfcTagIndex(db);
   }
 
   Future<void> _createJournalEntriesTable(Database db) async {
@@ -220,6 +253,7 @@ class DatabaseHelper {
           'isCompleted': 0,
           'completedAt': null,
           'photoPath': null,
+          'verifiedByNfc': 0,
         },
         where: isVacationItem != null ? 'isVacationItem = ?' : null,
         whereArgs: isVacationItem != null ? [isVacationItem ? 1 : 0] : null,

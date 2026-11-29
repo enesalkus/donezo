@@ -228,7 +228,7 @@ class ChecklistProvider with ChangeNotifier {
 
   /// Marks a task completed or uncompleted.
   /// When marked completed, captures [completedAt] timestamp to provide reassurance.
-  /// When unchecked, clears [completedAt].
+  /// When unchecked, clears [completedAt] and resets [verifiedByNfc] to `false`.
   void toggleTask(String id) {
     final index = _items.indexWhere((item) => item.id == id);
     if (index != -1) {
@@ -239,11 +239,85 @@ class ChecklistProvider with ChangeNotifier {
         isCompleted: newStatus,
         completedAt: newStatus ? DateTime.now() : null,
         clearCompletedAt: !newStatus,
+        verifiedByNfc: false,
       );
       _items[index] = updatedItem;
       notifyListeners();
       unawaited(_enqueueWrite(() => _databaseHelper.updateItem(updatedItem)));
     }
+  }
+
+  /// Links a physical NFC tag UID ([tagId]) to the checklist item matching [itemId].
+  /// Ensures each physical tag maps cleanly to a single task.
+  void linkNfcTag(String itemId, String tagId) {
+    final normalizedTagId = tagId.trim().toUpperCase();
+    if (normalizedTagId.isEmpty) return;
+
+    final targetIndex = _items.indexWhere((item) => item.id == itemId);
+    if (targetIndex == -1) return;
+
+    final updatedItems = <CheckItem>[];
+
+    // Unlink any other task previously linked to the same physical NFC tag.
+    for (int i = 0; i < _items.length; i++) {
+      if (i != targetIndex &&
+          _items[i].nfcTagId?.toUpperCase() == normalizedTagId) {
+        final unlinked = _items[i].copyWith(clearNfcTagId: true);
+        _items[i] = unlinked;
+        updatedItems.add(unlinked);
+      }
+    }
+
+    final linked = _items[targetIndex].copyWith(nfcTagId: normalizedTagId);
+    _items[targetIndex] = linked;
+    updatedItems.add(linked);
+
+    notifyListeners();
+    unawaited(
+      _enqueueWrite(() async {
+        for (final item in updatedItems) {
+          await _databaseHelper.updateItem(item);
+        }
+      }),
+    );
+  }
+
+  /// Removes the linked NFC tag UID from the checklist item matching [itemId].
+  void unlinkNfcTag(String itemId) {
+    final index = _items.indexWhere((item) => item.id == itemId);
+    if (index == -1) return;
+
+    final current = _items[index];
+    if (current.nfcTagId == null) return;
+
+    final updatedItem = current.copyWith(clearNfcTagId: true);
+    _items[index] = updatedItem;
+    notifyListeners();
+    unawaited(_enqueueWrite(() => _databaseHelper.updateItem(updatedItem)));
+  }
+
+  /// Finds the checklist item linked to [tagId] and marks it verified via NFC
+  /// (`isCompleted = true`, `verifiedByNfc = true`, `completedAt = DateTime.now()`)
+  /// without requiring a photo or touching Healing Mode quotas.
+  /// Returns the updated [CheckItem], or `null` if no task matches [tagId].
+  CheckItem? verifyByNfcTag(String tagId) {
+    final normalizedTagId = tagId.trim().toUpperCase();
+    if (normalizedTagId.isEmpty) return null;
+
+    final index = _items.indexWhere(
+      (item) => item.nfcTagId?.toUpperCase() == normalizedTagId,
+    );
+    if (index == -1) return null;
+
+    final updatedItem = _items[index].copyWith(
+      isCompleted: true,
+      completedAt: DateTime.now(),
+      verifiedByNfc: true,
+    );
+    _items[index] = updatedItem;
+    notifyListeners();
+    unawaited(_enqueueWrite(() => _databaseHelper.updateItem(updatedItem)));
+    return updatedItem;
   }
 
   /// Adds a new safety verification task.
@@ -363,6 +437,7 @@ class ChecklistProvider with ChangeNotifier {
           isCompleted: false,
           clearCompletedAt: true,
           clearPhotoPath: true,
+          verifiedByNfc: false,
         );
       }
     }
@@ -390,6 +465,7 @@ class ChecklistProvider with ChangeNotifier {
         isCompleted: false,
         clearCompletedAt: true,
         clearPhotoPath: true,
+        verifiedByNfc: false,
       );
     }
     notifyListeners();

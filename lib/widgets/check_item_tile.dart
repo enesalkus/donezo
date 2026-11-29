@@ -14,6 +14,7 @@ class CheckItemTile extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback? onCapturePhoto;
   final VoidCallback? onRemovePhoto;
+  final VoidCallback? onManageNfc;
 
   const CheckItemTile({
     super.key,
@@ -22,6 +23,7 @@ class CheckItemTile extends StatelessWidget {
     required this.onDelete,
     this.onCapturePhoto,
     this.onRemovePhoto,
+    this.onManageNfc,
   });
 
   String _formatTimestamp(DateTime dateTime) {
@@ -401,6 +403,46 @@ class CheckItemTile extends StatelessWidget {
                                     .withValues(alpha: 0.7),
                           ),
                         ),
+
+                      // Calming "NFC Verified" badge when physically verified via NFC
+                      if (isDone && item.verifiedByNfc) ...[
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? AppConstants.accentMint.withValues(alpha: 0.18)
+                                : AppConstants.pastelTeal,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.nfc_rounded,
+                                size: 13,
+                                color: isDark
+                                    ? AppConstants.accentMint
+                                    : AppConstants.sereneGreen,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'NFC Verified',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: isDark
+                                      ? AppConstants.accentMint
+                                      : AppConstants.sereneGreen,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -449,6 +491,29 @@ class CheckItemTile extends StatelessWidget {
                     ),
                   ),
                 ],
+
+                // Subtle NFC Tag Link / Manage Action Button
+                if (onManageNfc != null)
+                  IconButton(
+                    tooltip: item.nfcTagId != null
+                        ? 'NFC tag linked'
+                        : 'Link NFC tag',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    icon: Icon(
+                      Icons.nfc_rounded,
+                      size: 20,
+                      color: item.nfcTagId != null
+                          ? (isDark
+                              ? AppConstants.accentMint
+                              : AppConstants.primaryTeal)
+                          : actionIconColor,
+                    ),
+                    onPressed: onManageNfc,
+                  ),
 
                 // Camera Action Button
                 if (onCapturePhoto != null)
