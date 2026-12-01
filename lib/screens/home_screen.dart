@@ -264,6 +264,91 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _confirmModeSwitch({
+    required BuildContext context,
+    required bool switchToVacation,
+    required ChecklistProvider checklistProvider,
+    required HealingProvider healingProvider,
+  }) async {
+    if (checklistProvider.isVacationMode == switchToVacation) {
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final isDark = theme.brightness == Brightness.dark;
+        final accent =
+            isDark ? AppConstants.accentMint : AppConstants.primaryTeal;
+
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(
+                switchToVacation ? Icons.luggage_rounded : Icons.home_rounded,
+                color: accent,
+                size: 24,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  switchToVacation
+                      ? 'Switch to Vacation Mode?'
+                      : 'Return to Daily Routine?',
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            switchToVacation
+                ? "Switching to Vacation Mode will cancel today's daily mode progress and stats, and clear all current task completions (including checkmarks, photos, and NFC badges) so you can start your vacation checklist cleanly.\n\nPrevious days' history stays safe, and the Worry Journal remains available."
+                : 'Returning to Daily Routine will clear all Vacation Mode task completions, NFC badges, and photos, and resume normal daily tracking.',
+            style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(
+                switchToVacation ? 'Switch to Vacation' : 'Return to Daily',
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !context.mounted) return;
+
+    if (switchToVacation) {
+      checklistProvider.enterVacationMode();
+      healingProvider.pauseForVacation();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Switched to Vacation Mode. Daily tracking is paused.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+    } else {
+      checklistProvider.exitVacationMode();
+      healingProvider.resumeFromVacation();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Returned to Daily Routine. Daily tracking resumed.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+    }
+  }
+
   void _showResetConfirmation(
     BuildContext context,
     ChecklistProvider checklistProvider,
@@ -514,7 +599,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       title: 'Daily Routine',
                       icon: Icons.home_rounded,
                       isActive: !isVacation,
-                      onTap: () => checklistProvider.setVacationMode(false),
+                      onTap: () => _confirmModeSwitch(
+                        context: context,
+                        switchToVacation: false,
+                        checklistProvider: checklistProvider,
+                        healingProvider: healingProvider,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 4),
@@ -523,12 +613,85 @@ class _HomeScreenState extends State<HomeScreen> {
                       title: 'Vacation Mode',
                       icon: Icons.luggage_rounded,
                       isActive: isVacation,
-                      onTap: () => checklistProvider.setVacationMode(true),
+                      onTap: () => _confirmModeSwitch(
+                        context: context,
+                        switchToVacation: true,
+                        checklistProvider: checklistProvider,
+                        healingProvider: healingProvider,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
+
+            // Calm Vacation Mode Active Indicator Banner
+            if (isVacation)
+              Container(
+                margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppConstants.darkCompletedCard
+                      : AppConstants.pastelTeal.withValues(alpha: 0.75),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: isDark
+                        ? AppConstants.accentMint.withValues(alpha: 0.45)
+                        : AppConstants.softSage,
+                    width: 1.2,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.luggage_rounded,
+                      size: 20,
+                      color: isDark
+                          ? AppConstants.accentMint
+                          : AppConstants.primaryTeal,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Vacation Mode Active',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelLarge
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: isDark
+                                      ? AppConstants.accentMint
+                                      : AppConstants.primaryTeal,
+                                ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Daily streaks, Healing Mode stats, and 48-hour photo cleanup are paused. Worry Journal remains available.',
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(
+                                  height: 1.35,
+                                  color: isDark
+                                      ? AppConstants.darkTextPrimary
+                                      : AppConstants.lightTextPrimary,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
 
             // Main Content Area
             Expanded(
@@ -549,13 +712,16 @@ class _HomeScreenState extends State<HomeScreen> {
                           progress: checklistProvider.progress,
                           isVacationMode: isVacation,
                         ),
-                        const SizedBox(height: 12),
+                        if (!isVacation) ...[
+                          const SizedBox(height: 12),
 
-                        // Healing Mode Weekly Quota Card
-                        HealingModeCard(
-                          healingProvider: healingProvider,
-                          onOpenCalmingCenter: () => _handleSosPressed(context),
-                        ),
+                          // Healing Mode Weekly Quota Card (paused during Vacation Mode)
+                          HealingModeCard(
+                            healingProvider: healingProvider,
+                            onOpenCalmingCenter: () =>
+                                _handleSosPressed(context),
+                          ),
+                        ],
                         const SizedBox(height: 16),
 
                         // Section Header

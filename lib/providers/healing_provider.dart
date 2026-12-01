@@ -13,6 +13,7 @@ class HealingProvider with ChangeNotifier {
       : _preferencesService = preferencesService ?? PreferencesService.instance;
 
   bool _isEnabled = false;
+  bool _isPausedForVacation = false;
   int _initialDailyQuota = 5;
   int _currentDailyQuota = 5;
   int _weeklyDecrement = 1;
@@ -31,6 +32,10 @@ class HealingProvider with ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   bool get isEnabled => _isEnabled;
+
+  /// Whether daily Healing Mode tracking and Trust Streak updates are currently
+  /// paused because Vacation Mode is active.
+  bool get isPausedForVacation => _isPausedForVacation;
 
   int get initialDailyQuota => _initialDailyQuota;
 
@@ -56,7 +61,11 @@ class HealingProvider with ChangeNotifier {
   bool get isInitialized => _isInitialized;
 
   /// Returns `true` if the user is allowed to capture a new photo right now.
-  bool get canTakePhoto => !_isEnabled || _photosUsedToday < _currentDailyQuota;
+  /// Always `true` when Healing Mode is inactive or paused for Vacation Mode.
+  bool get canTakePhoto =>
+      !_isEnabled ||
+      _isPausedForVacation ||
+      _photosUsedToday < _currentDailyQuota;
 
   /// Number of photos remaining for today (never negative).
   int get remainingPhotosToday =>
@@ -102,6 +111,7 @@ class HealingProvider with ChangeNotifier {
 
   Future<void> _loadFromPreferences({DateTime? now}) async {
     _isEnabled = await _preferencesService.getIsHealingModeEnabled();
+    _isPausedForVacation = await _preferencesService.getIsVacationMode();
     _initialDailyQuota = await _preferencesService.getHealingInitialDailyQuota();
     _currentDailyQuota = await _preferencesService.getHealingCurrentDailyQuota();
     _weeklyDecrement = await _preferencesService.getHealingWeeklyDecrement();
@@ -209,7 +219,7 @@ class HealingProvider with ChangeNotifier {
   }
 
   bool _applyRollovers({DateTime? now}) {
-    if (!_isEnabled) {
+    if (!_isEnabled || _isPausedForVacation) {
       return false;
     }
 
@@ -263,10 +273,70 @@ class HealingProvider with ChangeNotifier {
     return changed;
   }
 
-  /// Increments today's photo usage counter when Healing Mode is active and
-  /// updates [lastQuotaDate].
+  /// Pauses daily Healing Mode progression, quota tracking, and Trust Streak
+  /// updates upon entering Vacation Mode. Discards today's in-progress photo
+  /// usage while preserving all previous days' historical streak and week data.
+  void pauseForVacation({DateTime? now}) {
+    final todayKey = _formatCalendarDate(now ?? DateTime.now());
+    _isPausedForVacation = true;
+    _photosUsedToday = 0;
+    if (_isEnabled) {
+      _lastQuotaDate = todayKey;
+    }
+    notifyListeners();
+    unawaited(
+      _enqueueWrite(() async {
+        await _preferencesService.setHealingPhotosUsedToday(0);
+        if (_isEnabled) {
+          await _preferencesService.setHealingLastQuotaDate(todayKey);
+        }
+      }),
+    );
+  }
+
+  /// Resumes normal daily Healing Mode tracking upon exiting Vacation Mode.
+  /// Shifts [weekStartDate] forward by the paused duration so vacation days do
+  /// not break streaks or advance weekly quota step-downs while away.
+  void resumeFromVacation({DateTime? now}) {
+    final referenceTime = now ?? DateTime.now();
+    final todayDay = _calendarDayOf(referenceTime);
+    final todayKey = _formatCalendarDate(referenceTime);
+
+    _isPausedForVacation = false;
+    _photosUsedToday = 0;
+
+    if (_isEnabled) {
+      if (_lastQuotaDate != null && _weekStartDate != null) {
+        final pausedDate = DateTime.tryParse(_lastQuotaDate!);
+        if (pausedDate != null) {
+          final pausedDays =
+              todayDay.difference(_calendarDayOf(pausedDate)).inDays;
+          if (pausedDays > 0) {
+            _weekStartDate = _weekStartDate!.add(Duration(days: pausedDays));
+          }
+        }
+      }
+      _lastQuotaDate = todayKey;
+    }
+
+    notifyListeners();
+    unawaited(
+      _enqueueWrite(() async {
+        await _preferencesService.setHealingPhotosUsedToday(0);
+        if (_isEnabled) {
+          await _preferencesService.setHealingLastQuotaDate(todayKey);
+          await _preferencesService.setHealingWeekStartDate(
+            _weekStartDate?.toIso8601String(),
+          );
+        }
+      }),
+    );
+  }
+
+  /// Increments today's photo usage counter when Healing Mode is active
+  /// (and not paused for Vacation Mode) and updates [lastQuotaDate].
   void recordPhotoTaken({DateTime? now}) {
-    if (!_isEnabled) return;
+    if (!_isEnabled || _isPausedForVacation) return;
 
     final referenceTime = now ?? DateTime.now();
     final todayKey = _formatCalendarDate(referenceTime);

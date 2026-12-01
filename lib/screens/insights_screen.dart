@@ -24,6 +24,8 @@ class InsightsScreen extends StatelessWidget {
         .toList();
     final completedDailyCount =
         dailyItems.where((item) => item.isCompleted).length;
+    final isVacationPaused =
+        checklistProvider.isVacationMode || healingProvider.isPausedForVacation;
 
     return Scaffold(
       appBar: AppBar(
@@ -34,6 +36,10 @@ class InsightsScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           physics: const BouncingScrollPhysics(),
           children: [
+            if (isVacationPaused) ...[
+              const _VacationPausedBanner(),
+              const SizedBox(height: 16),
+            ],
             _DailyRoutineSummaryCard(
               completedCount: completedDailyCount,
               totalCount: dailyItems.length,
@@ -41,6 +47,7 @@ class InsightsScreen extends StatelessWidget {
             const SizedBox(height: 16),
             _HealingProgressCard(
               healingProvider: healingProvider,
+              isVacationPaused: isVacationPaused,
             ),
             const SizedBox(height: 16),
             _JournalAnalyticsCard(
@@ -48,6 +55,66 @@ class InsightsScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Subtle MindSafe notice banner displayed on InsightsScreen while Vacation Mode
+/// has daily tracking and streaks paused.
+class _VacationPausedBanner extends StatelessWidget {
+  const _VacationPausedBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppConstants.accentMint : AppConstants.primaryTeal;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark
+            ? AppConstants.darkCompletedCard
+            : AppConstants.pastelTeal.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark
+              ? AppConstants.accentMint.withValues(alpha: 0.45)
+              : AppConstants.softSage,
+          width: 1.2,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.luggage_rounded, size: 20, color: accent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Daily Tracking Paused (Vacation Mode)',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Daily routine stats, Healing Mode quotas, and Trust Streak updates are paused while you are away. Your CBT Worry Journal stays active.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    height: 1.4,
+                    color: isDark
+                        ? AppConstants.darkTextPrimary
+                        : AppConstants.lightTextPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -239,8 +306,12 @@ class _DailyRoutineSummaryCard extends StatelessWidget {
 /// Card 2: Healing Mode weekly quota progression & reduction metrics.
 class _HealingProgressCard extends StatelessWidget {
   final HealingProvider healingProvider;
+  final bool isVacationPaused;
 
-  const _HealingProgressCard({required this.healingProvider});
+  const _HealingProgressCard({
+    required this.healingProvider,
+    this.isVacationPaused = false,
+  });
 
   int _calculateReductionPercent() {
     final initial = healingProvider.initialDailyQuota;
@@ -315,7 +386,9 @@ class _HealingProgressCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    'Week ${healingProvider.weekNumber}',
+                    isVacationPaused
+                        ? 'Week ${healingProvider.weekNumber} • Paused'
+                        : 'Week ${healingProvider.weekNumber}',
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: statusColor,

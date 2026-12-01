@@ -143,7 +143,12 @@ class ChecklistProvider with ChangeNotifier {
   /// Removes photo evidence files older than the 48-hour retention window and
   /// clears `photoPath` in memory and SQLite atomically for any expired or
   /// missing photos using a single batched database write.
+  ///
+  /// Skipped automatically while Vacation Mode is active so trip reassurance
+  /// photos remain available until the user exits Vacation Mode.
   Future<void> cleanupExpiredPhotos({DateTime? now}) async {
+    if (_isVacationMode) return;
+
     final deletedPaths = await _photoService.deleteExpiredPhotos(now: now);
     final expiredItemIds = <String>[];
 
@@ -214,6 +219,59 @@ class ChecklistProvider with ChangeNotifier {
         _enqueueWrite(() => _preferencesService.setIsVacationMode(isVacation)),
       );
     }
+  }
+
+  /// Transitions cleanly from Normal (Daily) Mode into Vacation Mode:
+  /// clears all current task completions, NFC verification flags, and photo
+  /// evidence files across the checklist, then persists `isVacationMode = true`.
+  void enterVacationMode() {
+    final photosToDelete = _clearAllCompletionsInMemory();
+    _isVacationMode = true;
+    notifyListeners();
+    unawaited(
+      _enqueueWrite(() async {
+        await _databaseHelper.resetItems();
+        for (final path in photosToDelete) {
+          await _photoService.deletePhotoFile(path);
+        }
+        await _preferencesService.setIsVacationMode(true);
+      }),
+    );
+  }
+
+  /// Transitions cleanly from Vacation Mode back to Normal (Daily) Mode:
+  /// clears all Vacation Mode task completions, NFC verification flags, and
+  /// photo evidence files, then persists `isVacationMode = false`.
+  void exitVacationMode() {
+    final photosToDelete = _clearAllCompletionsInMemory();
+    _isVacationMode = false;
+    notifyListeners();
+    unawaited(
+      _enqueueWrite(() async {
+        await _databaseHelper.resetItems();
+        for (final path in photosToDelete) {
+          await _photoService.deletePhotoFile(path);
+        }
+        await _preferencesService.setIsVacationMode(false);
+      }),
+    );
+  }
+
+  List<String> _clearAllCompletionsInMemory() {
+    final photosToDelete = <String>[];
+    for (int i = 0; i < _items.length; i++) {
+      final photoPath = _items[i].photoPath;
+      if (photoPath != null) {
+        photosToDelete.add(photoPath);
+      }
+      _items[i] = _items[i].copyWith(
+        isCompleted: false,
+        clearCompletedAt: true,
+        clearPhotoPath: true,
+        verifiedByNfc: false,
+      );
+    }
+    return photosToDelete;
   }
 
   /// Toggles between Daily Routine and Vacation Mode.
