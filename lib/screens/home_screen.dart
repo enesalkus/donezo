@@ -168,87 +168,88 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // Unlinked task: pause passive auto-verify and capture the next scanned tag.
     _isLinkingNfc = true;
-    await _nfcService.startPassiveListening();
-    if (!context.mounted) {
-      _isLinkingNfc = false;
-      return;
-    }
-
     StreamSubscription<String>? linkSub;
     String? scannedTagId;
 
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        final theme = Theme.of(dialogContext);
-        final isDark = theme.brightness == Brightness.dark;
-        final accent =
-            isDark ? AppConstants.accentMint : AppConstants.primaryTeal;
+    try {
+      await _nfcService.startPassiveListening();
+      if (!context.mounted) {
+        return;
+      }
 
-        linkSub ??= _nfcService.tagStream.listen((tagId) {
-          scannedTagId = tagId;
-          linkSub?.cancel();
-          linkSub = null;
-          if (dialogContext.mounted) {
-            Navigator.of(dialogContext).pop();
-          }
-        });
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          final theme = Theme.of(dialogContext);
+          final isDark = theme.brightness == Brightness.dark;
+          final accent =
+              isDark ? AppConstants.accentMint : AppConstants.primaryTeal;
 
-        return AlertDialog(
-          title: Row(
-            children: [
-              Icon(Icons.nfc_rounded, color: accent, size: 24),
-              const SizedBox(width: 8),
-              const Expanded(child: Text('Link NFC Tag')),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isDark
-                      ? AppConstants.accentMint.withValues(alpha: 0.16)
-                      : AppConstants.pastelTeal,
-                ),
-                child: Icon(Icons.nfc_rounded, size: 38, color: accent),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Tap an NFC tag to link with this task',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Hold the back of your phone near your physical NFC sticker for "${item.title}".',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: isDark
-                      ? AppConstants.darkTextSecondary
-                      : AppConstants.lightTextSecondary,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancel'),
+          linkSub ??= _nfcService.tagStream.listen((tagId) {
+            scannedTagId = tagId;
+            linkSub?.cancel();
+            linkSub = null;
+            if (dialogContext.mounted) {
+              Navigator.of(dialogContext).pop();
+            }
+          });
+
+          return AlertDialog(
+            title: Row(
+              children: [
+                Icon(Icons.nfc_rounded, color: accent, size: 24),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('Link NFC Tag')),
+              ],
             ),
-          ],
-        );
-      },
-    );
-
-    await linkSub?.cancel();
-    _isLinkingNfc = false;
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isDark
+                        ? AppConstants.accentMint.withValues(alpha: 0.16)
+                        : AppConstants.pastelTeal,
+                  ),
+                  child: Icon(Icons.nfc_rounded, size: 38, color: accent),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Tap an NFC tag to link with this task',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Hold the back of your phone near your physical NFC sticker for "${item.title}".',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: isDark
+                        ? AppConstants.darkTextSecondary
+                        : AppConstants.lightTextSecondary,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      await linkSub?.cancel();
+      _isLinkingNfc = false;
+    }
 
     if (scannedTagId != null && mounted) {
       checklistProvider.linkNfcTag(item.id, scannedTagId!);

@@ -13,16 +13,27 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     companion object {
         private const val NFC_CHANNEL = "com.donezo/nfc"
+        private const val READER_FLAGS = NfcAdapter.FLAG_READER_NFC_A or
+            NfcAdapter.FLAG_READER_NFC_B or
+            NfcAdapter.FLAG_READER_NFC_F or
+            NfcAdapter.FLAG_READER_NFC_V or
+            NfcAdapter.FLAG_READER_NFC_BARCODE
     }
 
     private var nfcChannel: MethodChannel? = null
     private var initialTagId: String? = null
     private var nfcAdapter: NfcAdapter? = null
+    private var isReaderModeEnabled: Boolean = false
+    private var isForegroundDispatchEnabled: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
-        initialTagId = extractTagId(intent)
+        val coldTagId = extractTagId(intent)
+        if (coldTagId != null) {
+            initialTagId = coldTagId
+            clearNfcIntent()
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -47,11 +58,20 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
-        enableForegroundNfcDispatch()
+        enableForegroundNfc()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Re-ensure foreground NFC is active once window focus settles
+        // (guards against NFC cold-launch system dispatch transitions).
+        if (hasFocus && !isReaderModeEnabled && !isForegroundDispatchEnabled) {
+            enableForegroundNfc()
+        }
     }
 
     override fun onPause() {
-        disableForegroundNfcDispatch()
+        disableForegroundNfc()
         super.onPause()
     }
 
@@ -60,18 +80,57 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
         val tagId = extractTagId(intent)
         if (tagId != null) {
-            if (nfcChannel != null) {
-                nfcChannel?.invokeMethod("onTagScanned", tagId)
+            clearNfcIntent()
+            deliverTagToFlutter(tagId)
+        }
+    }
+
+    private fun deliverTagToFlutter(tagId: String) {
+        runOnUiThread {
+            val channel = nfcChannel
+            if (channel != null) {
+                channel.invokeMethod("onTagScanned", tagId)
             } else {
                 initialTagId = tagId
             }
         }
     }
 
-    private fun enableForegroundNfcDispatch() {
-        val adapter = nfcAdapter ?: return
-        if (!adapter.isEnabled) return
+    /**
+     * Enables passive foreground NFC tag scanning.
+     *
+     * Prefers [NfcAdapter.enableReaderMode], which delivers tags directly to the
+     * activity callback without PendingIntent / taskAffinity routing issues after
+     * an NFC cold launch. Falls back to [NfcAdapter.enableForegroundDispatch] if
+     * reader mode is unavailable on a given device.
+     */
+    private fun enableForegroundNfc() {
+        val adapter = nfcAdapter ?: NfcAdapter.getDefaultAdapter(this)
+        nfcAdapter = adapter
+        if (adapter == null || !adapter.isEnabled) return
 
+        val readerExtras = Bundle().apply {
+            putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 250)
+        }
+        try {
+            adapter.enableReaderMode(
+                this,
+                { tag: Tag? ->
+                    val tagBytes = tag?.id
+                    if (tagBytes != null && tagBytes.isNotEmpty()) {
+                        deliverTagToFlutter(bytesToHex(tagBytes))
+                    }
+                },
+                READER_FLAGS,
+                readerExtras
+            )
+            isReaderModeEnabled = true
+            return
+        } catch (_: Exception) {
+            isReaderModeEnabled = false
+        }
+
+        // Fallback to PendingIntent foreground dispatch.
         val dispatchIntent = Intent(this, javaClass).apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
@@ -83,18 +142,35 @@ class MainActivity : FlutterActivity() {
         val pendingIntent = PendingIntent.getActivity(this, 0, dispatchIntent, flags)
         try {
             adapter.enableForegroundDispatch(this, pendingIntent, null, null)
+            isForegroundDispatchEnabled = true
         } catch (_: Exception) {
-            // Safely ignore if NFC hardware is unavailable or restricted.
+            isForegroundDispatchEnabled = false
         }
     }
 
-    private fun disableForegroundNfcDispatch() {
+    private fun disableForegroundNfc() {
         val adapter = nfcAdapter ?: return
-        try {
-            adapter.disableForegroundDispatch(this)
-        } catch (_: Exception) {
-            // Safely ignore on unsupported devices.
+        if (isReaderModeEnabled) {
+            try {
+                adapter.disableReaderMode(this)
+            } catch (_: Exception) {
+                // Safely ignore on unsupported devices.
+            }
+            isReaderModeEnabled = false
         }
+        if (isForegroundDispatchEnabled) {
+            try {
+                adapter.disableForegroundDispatch(this)
+            } catch (_: Exception) {
+                // Safely ignore on unsupported devices.
+            }
+            isForegroundDispatchEnabled = false
+        }
+    }
+
+    /** Clears the consumed NFC action from the Activity's current Intent. */
+    private fun clearNfcIntent() {
+        setIntent(Intent(Intent.ACTION_MAIN))
     }
 
     private fun extractTagId(intent: Intent?): String? {

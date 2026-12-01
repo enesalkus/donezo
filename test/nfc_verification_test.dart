@@ -351,5 +351,77 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+        're-verifies same NFC tag in foreground after cold-launch verification and manual uncheck',
+        (WidgetTester tester) async {
+      final fakeNfc = _FakeNfcService(initialTag: 'REUSE1234');
+      final themeProvider = ThemeProvider();
+      final checklistProvider = ChecklistProvider();
+      final healingProvider = HealingProvider();
+      final journalProvider = JournalProvider();
+
+      await Future.wait([
+        themeProvider.initialize(),
+        checklistProvider.initialize(),
+        healingProvider.initialize(),
+        journalProvider.initialize(),
+      ]);
+
+      checklistProvider.linkNfcTag('daily_1', 'REUSE1234');
+      await checklistProvider.pendingWrites;
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<ThemeProvider>.value(value: themeProvider),
+            ChangeNotifierProvider<ChecklistProvider>.value(
+              value: checklistProvider,
+            ),
+            ChangeNotifierProvider<HealingProvider>.value(
+              value: healingProvider,
+            ),
+            ChangeNotifierProvider<JournalProvider>.value(
+              value: journalProvider,
+            ),
+          ],
+          child: MaterialApp(
+            theme: themeProvider.lightTheme,
+            home: HomeScreen(nfcService: fakeNfc),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Step 1: Cold-launch initialTagId verifies the task.
+      var daily1 =
+          checklistProvider.allItems.firstWhere((i) => i.id == 'daily_1');
+      expect(daily1.isCompleted, isTrue);
+      expect(daily1.verifiedByNfc, isTrue);
+
+      // Step 2: User manually unchecks the task while app stays open.
+      await tester.tap(find.text('Lock the front door'));
+      await tester.pumpAndSettle();
+      await checklistProvider.pendingWrites;
+
+      daily1 = checklistProvider.allItems.firstWhere((i) => i.id == 'daily_1');
+      expect(daily1.isCompleted, isFalse);
+      expect(daily1.verifiedByNfc, isFalse);
+      expect(find.text('NFC Verified'), findsNothing);
+
+      // Step 3: User taps the SAME NFC tag again in the foreground -> verifies again!
+      fakeNfc.simulateTagTap('REUSE1234');
+      await tester.pumpAndSettle();
+      await checklistProvider.pendingWrites;
+
+      daily1 = checklistProvider.allItems.firstWhere((i) => i.id == 'daily_1');
+      expect(daily1.isCompleted, isTrue);
+      expect(daily1.verifiedByNfc, isTrue);
+      expect(find.text('NFC Verified'), findsOneWidget);
+      expect(
+        find.text('Verified via NFC: Lock the front door'),
+        findsOneWidget,
+      );
+    });
   });
 }

@@ -22,9 +22,8 @@ class NfcService {
   final StreamController<String> _tagController =
       StreamController<String>.broadcast();
 
-  bool _isListening = false;
-  String? _lastEmittedTagId;
-  DateTime? _lastEmittedAt;
+  String? _lastNativeTagId;
+  DateTime? _lastNativeTagAt;
 
   /// Broadcast stream of normalized uppercase hex NFC tag UIDs.
   Stream<String> get tagStream => _tagController.stream;
@@ -73,20 +72,22 @@ class NfcService {
     }
   }
 
-  /// Starts passive foreground NFC listening over the `"com.donezo/nfc"`
-  /// MethodChannel to receive live tag UIDs dispatched by `MainActivity.kt`.
+  /// Registers the `"com.donezo/nfc"` MethodCallHandler to receive live tag UIDs
+  /// pushed by `MainActivity.kt` (`onTagScanned`).
+  ///
+  /// Always re-attaches the handler cleanly so foreground scans continue working
+  /// regardless of cold-launch intents or widget rebuilds.
   Future<void> startPassiveListening() async {
-    if (_isListening || _isFlutterTestEnvironment || !_isAndroid) {
+    if (_isFlutterTestEnvironment || !_isAndroid) {
       return;
     }
-    _isListening = true;
 
     try {
       _channel.setMethodCallHandler((call) async {
         if (call.method == 'onTagScanned') {
           final arg = call.arguments;
           if (arg is String && arg.trim().isNotEmpty) {
-            emitTagForTesting(arg);
+            _emitNativeTag(arg);
           }
         }
       });
@@ -114,20 +115,28 @@ class NfcService {
     }
   }
 
-  /// Emits a normalized tag UID into [tagStream], deduplicating rapid repeats
-  /// within 1 second from holding a tag steady against the reader.
-  void emitTagForTesting(String rawTagId) {
+  /// Emits a native hardware tag scan with a brief 350ms anti-bounce guard so
+  /// holding a tag against the reader does not double-fire, while lifting and
+  /// re-tapping the same tag after unchecking always triggers immediately.
+  void _emitNativeTag(String rawTagId) {
     final normalized = normalizeTagId(rawTagId);
     if (normalized.isEmpty || _tagController.isClosed) return;
 
     final now = DateTime.now();
-    if (_lastEmittedTagId == normalized &&
-        _lastEmittedAt != null &&
-        now.difference(_lastEmittedAt!).inMilliseconds < 1000) {
+    if (_lastNativeTagId == normalized &&
+        _lastNativeTagAt != null &&
+        now.difference(_lastNativeTagAt!).inMilliseconds < 350) {
       return;
     }
-    _lastEmittedTagId = normalized;
-    _lastEmittedAt = now;
+    _lastNativeTagId = normalized;
+    _lastNativeTagAt = now;
+    _tagController.add(normalized);
+  }
+
+  /// Directly emits a normalized tag UID into [tagStream] for deterministic tests.
+  void emitTagForTesting(String rawTagId) {
+    final normalized = normalizeTagId(rawTagId);
+    if (normalized.isEmpty || _tagController.isClosed) return;
     _tagController.add(normalized);
   }
 }
